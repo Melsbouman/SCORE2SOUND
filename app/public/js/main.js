@@ -23,6 +23,7 @@ import * as sneltoetsen from './views/sneltoetsen.js';
 import * as slepen from './views/slepen.js';
 import * as voorbeeld from './views/voorbeeld.js';
 import * as nieuwePartij from './views/nieuwe-partij.js';
+import * as twijfelmaten from './views/twijfelmaten.js';
 
 let algemeneFoutmelding;
 
@@ -64,7 +65,7 @@ window.addEventListener('error', toonAlgemeneFoutmelding);
 window.addEventListener('unhandledrejection', toonAlgemeneFoutmelding);
 
 const app = maakApp();
-const schermen = { kop, inloggen, instellingen, upload, begin, voorbeeld, editor, weergave, lint, slepen, speler, meldingen, mixer, bewerken, exporteren, projecten, titel, corrigeren, onzeker, aanduidingen, versies, sneltoetsen, nieuwePartij };
+const schermen = { kop, inloggen, instellingen, upload, begin, voorbeeld, editor, weergave, lint, slepen, speler, meldingen, mixer, bewerken, exporteren, projecten, titel, corrigeren, onzeker, aanduidingen, versies, sneltoetsen, nieuwePartij, twijfelmaten };
 
 for (const [naam, scherm] of Object.entries(schermen)) {
   try {

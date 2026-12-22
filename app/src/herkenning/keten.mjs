@@ -5,6 +5,7 @@
 // het aantal maten boven een meermaatsrust, de cijfers boven groepen (triolen) en de hokjes (1. en 2. eind). Daarna de opbouw tot het model (opbouw.mjs)
 // en de herstelketen: herstelHerkenning, vulRustGaten, herstelTriolen, lege maten vullen, maatduur controleren, foute maten en
 // verdachte noten markeren.
+import { vingerafdruk } from '../model/vingerafdruk.mjs';
 import { zwartWit, otsuDrempel, papierDrempel, verkleinMet } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
@@ -26,6 +27,7 @@ import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
 import { markeerVerdachteNoten } from '../model/verdacht.mjs';
 import { controleerMaatduur, maatsoortVermoedens } from '../controle/maatduur.mjs';
+import { lijktHandschrift, HANDSCHRIFT_TEKST } from './handschrift.mjs';
 import { vulLegeMaten, markeerFouteMaten } from '../controle/nabewerken.mjs';
 
 // De lijnafstand (pixels) waarop de herkenning werkt; een blad met meer dan VERKLEIN_VANAF keer zoveel wordt eerst verkleind.
@@ -102,6 +104,14 @@ function fout(tekst, code) {
   return uit;
 }
 
+// De meldingen worden niet met het project bewaard; de maat onthoudt daarom zelf dat de scan er iets bij had.
+function markeerNakijken(partituur, meldingen) {
+  for (const melding of meldingen) {
+    const maat = partituur.partijen.find((p) => p.id === melding.partij)?.maten.find((m) => m.index === melding.maat);
+    if (maat) maat.nakijken = vingerafdruk(maat);
+  }
+}
+
 // De herkende bladzijden (uitkomsten van herkenPagina met `blad`, in volgorde) als partituur, met de herstelketen erachter.
 // opties: { titel, overgeslagen: [{ blad, reden }] } (bladzijden die al eerder wegvielen). Geeft { partituur, meldingen,
 // bladenZonderBalken }. Zijn er nergens notenbalken, dan een fout met code 'geen-notenbalken'.
@@ -124,6 +134,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   const meldingen = [
     ...overgeslagen.map(({ blad }) => herkenMelding(`Pagina ${blad} is overgeslagen: daar kon de app geen muziek lezen.`)),
     ...bladenZonderBalken.map((blad) => herkenMelding(`Op pagina ${blad} zijn geen notenbalken gevonden.`)),
+    ...metBalken.filter((pagina) => pagina.handschrift).map(({ blad }) => herkenMelding(`Pagina ${blad} ${HANDSCHRIFT_TEKST}`)),
     ...(rustGaten.meldingen ?? []),
     ...(triolen.meldingen ?? []),
     ...maatMeldingen,
@@ -149,7 +160,8 @@ export function maakHerkenner() {
       const blad = pagina + opschuiving + j;
       const herkomst = { pagina, draai: deel.herkomst?.draai ?? 0, helft: deel.herkomst?.helft ?? null };
       try {
-        paginas.push({ ...herkenPagina(deel), blad, herkomst });
+        const gelezen = herkenPagina(deel);
+        paginas.push({ ...gelezen, handschrift: lijktHandschrift(deel, gelezen), blad, herkomst });
       } catch {
         overgeslagen.push({ blad: pagina, reden: 'fout' });
       }

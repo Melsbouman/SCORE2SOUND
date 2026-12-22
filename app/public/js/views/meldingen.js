@@ -17,7 +17,7 @@ export function start(app) {
       partij.maten.some(maat => maat.elementen.some(e => e.soort === 'noot'))
     );
 
-    if (!heeftNoten) {
+    if (!heeftNoten && !meldingen.length) {
       vlak.replaceChildren();
       return;
     }
