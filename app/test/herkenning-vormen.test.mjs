@@ -84,3 +84,37 @@ test('lijnen weghalen: een lijn waarvan het begin te laat gevolgd is, verdwijnt 
   assert.equal(op(schoon, 30, 30), 0, 'het begin van de bovenste lijn is ook weg');
   assert.equal(op(schoon, 12, 31), 0);
 });
+
+test('lijnen weghalen: een punt vlak naast de lijn blijft staan en de lijn eronder verdwijnt', () => {
+  // De lijnen liggen op de scan een pixel lager dan de rechte lijn uit het raster. De punt van 4x4 heeft een witte rij tussen
+  // zichzelf en de lijn, en komt zo dicht bij de rechte lijn dat hij het eerst gevonden wordt.
+  const beeld = { breedte, hoogte, pixels: new Uint8Array(breedte * hoogte) };
+  const zet = (x, y) => { beeld.pixels[y * breedte + x] = 1; };
+  for (const y of [31, 41, 51, 61, 71]) for (let x = 10; x <= 190; x += 1) { zet(x, y); zet(x, y + 1); }
+  for (let x = 130; x <= 133; x += 1) for (let y = 36; y <= 39; y += 1) zet(x, y);
+  const schoon = verwijderLijnen(beeld, raster, schaal);
+  for (let x = 130; x <= 133; x += 1) {
+    for (let y = 36; y <= 39; y += 1) assert.equal(op(schoon, x, y), 1, `punt op ${x},${y}`);
+    for (const y of [41, 42]) assert.equal(op(schoon, x, y), 0, `lijn op ${x},${y}`);
+  }
+});
+
+test('lijnen weghalen: een lijn die golft rond de rechte lijn uit het raster verdwijnt helemaal', () => {
+  const beeld = { breedte, hoogte, pixels: new Uint8Array(breedte * hoogte) };
+  const golf = (x) => Math.round(2 * Math.sin(x / 30));
+  for (const y of [30, 40, 50, 60, 70]) {
+    for (let x = 10; x <= 190; x += 1) for (const dy of [0, 1]) beeld.pixels[(y + golf(x) + dy) * breedte + x] = 1;
+  }
+  const schoon = verwijderLijnen(beeld, raster, schaal);
+  assert.equal(schoon.pixels.reduce((som, p) => som + p, 0), 0);
+});
+
+test('lijnen weghalen: een sterker golvende lijn wordt gevolgd in plaats van rechtdoor weggehaald', () => {
+  // Drie pixels uitslag: te ver van de rechte lijn. Zonder het volgen van de lijn blijven er 350 pixels staan.
+  const beeld = { breedte, hoogte, pixels: new Uint8Array(breedte * hoogte) };
+  for (const y of [30, 40, 50, 60, 70]) {
+    for (let x = 10; x <= 190; x += 1) for (const dy of [0, 1]) beeld.pixels[(y + Math.round(3 * Math.sin(x / 30)) + dy) * breedte + x] = 1;
+  }
+  const over = verwijderLijnen(beeld, raster, schaal).pixels.reduce((som, p) => som + p, 0);
+  assert.ok(over < 200, `${over} pixels over`);
+});
