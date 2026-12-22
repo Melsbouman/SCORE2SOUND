@@ -120,18 +120,24 @@ export function start(app) {
       const bewaarInput = document.createElement('input');
       bewaarInput.type = 'text';
       bewaarInput.name = 'naam';
-      bewaarInput.required = true;
       bewaarInput.value = app.stand.project?.naam || app.stand.partituur?.titel || '';
       const bewaarKnop = document.createElement('button');
       bewaarKnop.type = 'submit';
       bewaarKnop.className = 'knop knop--hoofd';
       bewaarKnop.textContent = 'Wijzigingen bewaren';
       bewaarKnop.innerHTML = iconSvg('save') + ' Wijzigingen bewaren';
-      bewaarForm.append(bewaarLabel, bewaarInput, bewaarKnop);
+      const bewaarFout = document.createElement('p');
+      bewaarFout.className = 'zacht';
+      bewaarFout.setAttribute('role', 'alert');
+      bewaarForm.append(bewaarLabel, bewaarInput, bewaarKnop, bewaarFout);
       bewaarForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const naam = bewaarInput.value.trim();
-        if (!naam) return;
+        bewaarFout.textContent = naam ? '' : 'Vul eerst een naam voor het project in.';
+        if (!naam) {
+          bewaarInput.focus();
+          return;
+        }
         app.meld('bewaar-project', { naam });
       });
       groepProject.append(bewaarForm);

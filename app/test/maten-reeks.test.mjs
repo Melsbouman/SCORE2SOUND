@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plakMaten } from '../src/model/maten-bewerken.mjs';
 
-test('maten 1 en 2 plakken na maat 4 voegt de reeks op plek 5 en 6 toe', () => {
+test('maten 1 en 2 plakken op maat 3 vervangt maat 3 en 4', () => {
   const partituur = {
     partijen: [{
       id: 'P1',
@@ -15,9 +15,9 @@ test('maten 1 en 2 plakken na maat 4 voegt de reeks op plek 5 en 6 toe', () => {
     }],
   };
 
-  const nieuw = plakMaten(partituur, 'P1', 0, 1, 3);
+  const nieuw = plakMaten(partituur, 'P1', 0, 1, 2);
 
-  assert.equal(nieuw.partijen[0].maten.length, 6);
-  assert.deepEqual(nieuw.partijen[0].maten[4].elementen, partituur.partijen[0].maten[0].elementen);
-  assert.deepEqual(nieuw.partijen[0].maten[5].elementen, partituur.partijen[0].maten[1].elementen);
+  assert.equal(nieuw.partijen[0].maten.length, 4);
+  assert.deepEqual(nieuw.partijen[0].maten[2].elementen, partituur.partijen[0].maten[0].elementen);
+  assert.deepEqual(nieuw.partijen[0].maten[3].elementen, partituur.partijen[0].maten[1].elementen);
 });

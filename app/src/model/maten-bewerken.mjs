@@ -20,24 +20,52 @@ function verwijderPlekken(waarde) {
   Object.values(waarde).forEach(verwijderPlekken);
 }
 
-export function plakMaten(partituur, partijId, vanIndex, totIndex, doelIndex) {
+// Haalt de overbindingen weg die over de grens tussen twee maten lopen: hun partner is na het plakken een andere noot.
+function knipBogen(links, rechts) {
+  if (links) {
+    const lengte = Math.max(0, ...links.elementen.map((element) => element.start + element.duur));
+    for (const element of links.elementen) {
+      if (element.overbinding?.begin && element.start + element.duur >= lengte) element.overbinding.begin = false;
+    }
+  }
+  for (const element of rechts?.elementen ?? []) {
+    if (element.overbinding?.eind && element.start === 0) element.overbinding.eind = false;
+  }
+}
+
+const isMeermaatsrust = (maat) => maat.verborgen || maat.maatrust > 1;
+
+// Vervangt de inhoud van de maten vanaf doelIndex door die van vanIndex tot en met totIndex, desnoods in een andere partij.
+// Er komen geen maten bij: wat voorbij het eind valt, vervalt. Maatsoort, toonsoort en sleutels van het doel blijven staan.
+export function plakMaten(partituur, partijId, vanIndex, totIndex, doelIndex, doelPartijId = partijId) {
   const partij = partituur.partijen.find((item) => item.id === partijId);
-  if (!partij
+  const doel = partituur.partijen.find((item) => item.id === doelPartijId);
+  if (!partij || !doel
     || !Number.isInteger(vanIndex) || !Number.isInteger(totIndex) || !Number.isInteger(doelIndex)
     || vanIndex < 0 || vanIndex > totIndex || totIndex >= partij.maten.length
-    || doelIndex < 0 || doelIndex >= partij.maten.length) {
+    || doelIndex < 0 || doelIndex >= doel.maten.length) {
     throw new Error('Ongeldig bereik om maten te plakken.');
   }
 
   const kopie = structuredClone(partituur);
-  const doelPartij = kopie.partijen.find((item) => item.id === partijId);
-  const nieuweMaten = structuredClone(partij.maten.slice(vanIndex, totIndex + 1));
-  nieuweMaten.forEach(verwijderPlekken);
-  doelPartij.maten.splice(doelIndex + 1, 0, ...nieuweMaten);
-  doelPartij.maten.forEach((maat, index) => {
-    maat.nummer = String(index + 1);
-    maat.index = index;
+  const doelMaten = kopie.partijen.find((item) => item.id === doelPartijId).maten;
+  const bron = partij.maten.slice(vanIndex, totIndex + 1).slice(0, doelMaten.length - doelIndex);
+  if (doelMaten.slice(doelIndex, doelIndex + bron.length).some(isMeermaatsrust)) {
+    throw new Error('Hier staat een meermaatsrust. Plak op gewone maten.');
+  }
+
+  bron.forEach((maat, plek) => {
+    const nieuw = doelMaten[doelIndex + plek];
+    nieuw.elementen = structuredClone(maat.elementen);
+    verwijderPlekken(nieuw.elementen);
+    for (const element of nieuw.elementen) {
+      if (element.soort === 'rust' && element.heleMaat && nieuw.maatsoort) element.duur = maatLengte(nieuw.maatsoort);
+    }
+    delete nieuw.maatrust;
   });
+  const eind = doelIndex + bron.length - 1;
+  knipBogen(doelMaten[doelIndex - 1], doelMaten[doelIndex]);
+  knipBogen(doelMaten[eind], doelMaten[eind + 1]);
   return kopie;
 }
 
