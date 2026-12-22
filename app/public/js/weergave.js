@@ -4,6 +4,7 @@
 import { zetTitelgegevens } from '../../src/model/titelgegevens.mjs';
 import { kiesBladindeling } from '../../src/export/bladverdeling.mjs';
 import { dichtsteBijX } from '../../src/model/paletdoel.mjs';
+import { startNootKlembord } from './nootklembord.js';
 
 const VASTE_PAGINABREEDTE = 2100;
 const schaalVoor = (breedte) => (breedte < 500 ? 70 : breedte <= 1200 ? 60 : 75); // op een telefoon zijn de noten anders te klein.
@@ -42,6 +43,7 @@ function aantalNotenbalken(partij) {
 }
 
 export function start(app) {
+  startNootKlembord(app);
   const BEGINZOOM = 1;
   const vlak = document.getElementById('weergave-notatie');
   const soortKeuze = document.getElementById('weergave-soort');
