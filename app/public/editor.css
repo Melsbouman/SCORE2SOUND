@@ -508,3 +508,42 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 
 /* Meldingen van de speler staan op de donkere balk en zijn daarom licht. */
 #speler > .zacht { color: #b4c2ab; }
+
+/* Laag bureaublad: het vaste lint houdt hooguit een derde van de hoogte, zodat de muziek in beeld blijft.
+   Knoppen zijn hier alleen pictogram (de naam staat in de tooltip), behalve waar twee pictogrammen gelijk zijn. */
+@media (min-width: 900px) and (max-height: 900px) {
+  .editor__invoerbalk { padding: 2px 8px; }
+  .editor__invoerknop { height: 32px; min-width: 32px; width: 32px; }
+  .editor__invoerknop--breed { width: auto; min-width: 44px; }
+  .editor-knoppenbalk, .editor-knoppenbalk.editor-knoppenbalk { padding: 3px 8px; gap: 2px 6px; align-items: center; }
+  .editor-knoppenbalk .editor-knoppengroep { padding-right: 6px; gap: 0; }
+  .editor-knoppenbalk .editor-knoppengroep__kop { display: none; }
+  .editor-knoppenbalk .editor-knoppengroep__knoppen { flex-wrap: nowrap; gap: 0; }
+  .editor-knoppenbalk button.editor-knop--kolom { width: auto; flex: none; min-width: 30px; max-width: none; min-height: 32px; height: 32px; padding: 0 4px; }
+  .editor-knoppenbalk button.editor-knop--kolom:not([aria-label*="erhaling"]) :is(.editor-knop__icoon, .muzieksymbool) + .editor-knop__label { display: none; }
+  .editor-knoppenbalk button[aria-label*="erhaling"] .editor-knop__icoon { display: none; }
+  .editor-knoppenbalk select.editor__knop { height: 32px; max-width: 6rem; padding: 0 4px; }
+  .editor-knoppenbalk [role="status"] { margin: 0; font-size: 0.75rem; line-height: 16px; }
+  .werkvlak > .lint #onzeker { width: 100%; max-width: none; gap: 4px 8px; padding: 2px 8px; }
+  .werkvlak > .lint .onzeker__concept { flex: 1 1 28rem; max-width: none; padding: 2px 8px; font-size: 0.8125rem; }
+  .werkvlak > .lint .onzeker__concept p { flex: 1 1 12rem; }
+  .werkvlak > .lint .onzeker__status { flex: 0 1 auto; font-size: 0.8125rem; }
+  .werkvlak > .lint .onzeker__knoppen .knop:disabled { display: none; }
+  .werkvlak > .lint #onzeker button.knop { min-height: 30px; padding: 2px 10px; font-size: 0.8125rem; }
+  #weergave > .twijfel.twijfel { margin: 4px 0; padding: 2px 8px; }
+  #weergave > .twijfel .knop { min-height: 32px; padding-block: 2px; }
+}
+
+/* Telefoon en tablet staand: in het tabblad Bestand eerst de export, in een vak dat alleen omhoog en omlaag schuift.
+   Open paletten nemen hooguit 30% van de hoogte, zodat de noten in de buurt blijven. */
+@media (max-width: 899px) {
+  .lint__paneel:has(#export) { flex-direction: column; align-items: stretch; max-height: 240px; overflow: hidden auto; }
+  .lint__paneel:has(#export) > .lint__groep { flex: none; min-width: 0; border: 0; }
+  .lint__paneel:has(#export) > .lint__groep:has(> #export) { order: -1; }
+  .lint__paneel #export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .lint__paneel #export > * { margin: 0; min-width: 0; }
+  .lint__paneel #export > p { grid-column: 1 / -1; order: -1; }
+  .lint__paneel #export button.knop { min-height: 40px; padding: 4px 8px; font-size: 0.8125rem; }
+  #paletten > #aanduidingen { max-height: 30vh; overflow-y: auto; }
+  .werkvlak > .lint .onzeker__concept { max-width: 100%; }
+}

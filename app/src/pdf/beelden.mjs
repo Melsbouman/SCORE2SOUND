@@ -20,7 +20,7 @@ const getalIn = (tekst, sleutel, standaard) => {
 };
 
 // De PNG-voorspellers (filters 0 tot 4) per rij ongedaan maken.
-function ongedaanVoorspeller(data, kleuren, bits, kolommen) {
+export function ongedaanVoorspeller(data, kleuren, bits, kolommen) {
   const rij = Math.ceil((kleuren * bits * kolommen) / 8);
   const stap = Math.max(1, Math.ceil((kleuren * bits) / 8));
   const rijen = Math.floor(data.length / (rij + 1));
@@ -70,7 +70,7 @@ async function leesJbig2(pdf, woordenboek, parms, data, breedte, hoogte) {
   return pixels;
 }
 
-async function leesBeeld(pdf, nummer, naam, matrix, vulkleur) {
+export async function leesBeeld(pdf, nummer, naam, matrix, vulkleur) {
   const object = pdf.objecten.get(nummer);
   const woordenboek = object.woordenboek;
   const breedte = getalIn(woordenboek, 'Width', 0);

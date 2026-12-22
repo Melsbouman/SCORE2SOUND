@@ -16,7 +16,8 @@ import {
   voegAanwijzingToe,
 } from '/src/model/corrigeren.mjs';
 import { DYNAMIEK_SNELTOETSEN } from '/src/model/dynamiek.mjs';
-import { herstelMaatduur } from '/src/model/maatduur.mjs';
+import { herstelMaatduur, aantalGeraakteNoten } from '/src/model/maatduur.mjs';
+import { aantalNietPassend, herverdeelMaten } from '/src/model/herverdelen.mjs';
 import {
   zetFermate,
   zetArticulatie,
@@ -777,6 +778,8 @@ export function start(app) {
         for (const partij of app.stand.partituur.partijen) {
           nieuw = herstelMaatduur(nieuw, partij.id, gekozenMaat);
         }
+        const geraakt = aantalGeraakteNoten(app.stand.partituur, nieuw);
+        if (geraakt && !window.confirm(`Maatduur herstellen haalt ${geraakt === 1 ? '1 noot weg of kort die in' : `${geraakt} noten weg of kort ze in`}. Doorgaan? Ongedaan maken kan.`)) return;
         pas(nieuw);
       });
       const maatGroep = [knop, kopieerKnop, leegmaakKnop, herstelKnop];
@@ -852,8 +855,24 @@ export function start(app) {
         }
         const [teller, noemer] = waarde.split('/').map(Number);
         pas(zetMaatsoort(app.stand.partituur, gekozenMaat, teller, noemer));
+        const aantal = aantalNietPassend(app.stand.partituur, gekozenMaat);
+        if (aantal) {
+          statusBalk.textContent = `${aantal === 1 ? '1 maat past' : `${aantal} maten passen`} niet in ${waarde}. `
+            + 'Er is geen noot verwijderd; "Noten herverdelen" schuift ze over de maatstrepen.';
+        }
       });
       maatGroep.push(maatsoortMenu);
+      if (aantalNietPassend(app.stand.partituur, gekozenMaat)) {
+        const herverdeelKnop = maakTekstKnop('Noten herverdelen', () => {
+          try {
+            pas(herverdeelMaten(app.stand.partituur, gekozenMaat));
+          } catch (fout) {
+            statusBalk.textContent = `Herverdelen kan niet: ${fout.message}`;
+          }
+        });
+        herverdeelKnop.title = 'Noten herverdelen: verdeel ze tot de volgende wissel over de maten';
+        maatGroep.push(herverdeelKnop);
+      }
       const sleutelMenu = document.createElement('select');
       sleutelMenu.className = 'knop editor__knop';
       sleutelMenu.setAttribute('aria-label', 'Sleutel vanaf de gekozen maat');
@@ -1383,7 +1402,7 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
@@ -1404,6 +1423,7 @@ const KNOP_LABEL = {
   "herhaling begin": ["Begin", "repeat"],
   "herhaling eind": ["Eind", "repeat"],
   "maat invoegen": ["Invoegen", "plus"],
+  "noten herverdelen": ["Herverdelen", "music"],
   "hokje 1": ["Hokje 1"], "hokje 2": ["Hokje 2"],
   ongedaan: ["Ongedaan", "undo-2"],
   opnieuw: ["Opnieuw", "redo-2"],
