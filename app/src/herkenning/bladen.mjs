@@ -158,12 +158,16 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
   if (!nummers.length) throw fout(`Die bladzijden bestaan niet: deze pdf heeft er ${pdf.paginas.length}.`, 'reeks');
   if (nummers.length > MAX_BLADEN) throw fout(`Kies hooguit ${MAX_BLADEN} bladzijden per keer, bijvoorbeeld 1-10.`, 'te-veel');
   let gegeven = 0;
+  // Soorten beelden die we niet konden lezen (hun filters), voor een eerlijke melding als er niets overblijft.
+  const ongelezen = new Set();
   for (const [plek, nummer] of nummers.entries()) {
     voortgang(plek + 1, nummers.length, nummer);
     const pagina = pdf.paginas[nummer - 1];
-    const beelden = (await beeldenOpPagina(pdf, pagina)).filter((b) => b.soort === 'grijs' || b.soort === 'jpeg');
+    const getekend = await beeldenOpPagina(pdf, pagina);
+    const beelden = getekend.filter((b) => b.soort === 'grijs' || b.soort === 'jpeg');
     if (!beelden.length) {
-      overslaan(nummer, 'geen beeld');
+      for (const beeld of getekend) ongelezen.add(beeld.filters.at(-1) ?? 'onbekend');
+      overslaan(nummer, getekend.length ? 'onleesbaar beeld' : 'geen beeld');
       continue;
     }
     const grijs = [];
@@ -182,6 +186,12 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
     const draaiing = Number(pagina.woordenboek.match(/\/Rotate\s+(-?\d+)/)?.[1] ?? 0);
     gegeven += 1;
     yield { blad: nummer, ...draai(plaatsBeelden(pagina.maat, grijs), draaiing) };
+  }
+  if (!gegeven && ongelezen.has('JPXDecode')) {
+    throw fout('De scans in deze pdf zijn opgeslagen als JPEG 2000 (JPX). Dat kan de herkenning in de browser nog niet lezen.', 'jpx');
+  }
+  if (!gegeven && ongelezen.size) {
+    throw fout('De scans in deze pdf zijn op een manier opgeslagen die de herkenning in de browser nog niet kan lezen.', 'onleesbaar');
   }
   if (!gegeven) throw fout('Deze pdf heeft geen gescande bladzijden. Een digitale pdf kan de herkenning in de browser nog niet lezen.', 'geen-beelden');
 }
