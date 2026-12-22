@@ -88,3 +88,38 @@ test('voortekens: zonder koppen geen voortekens', () => {
   const kaal = verwijderLijnen(zw, raster, schaal);
   assert.deepEqual(zoekVoortekens(kaal, raster, schaal, { koppen: [[]] }), [[]]);
 });
+
+// Eén noot met een voorteken waarvan alleen de kolommen blijven waarvoor `blijft` waar is (zoals na het weghalen van de lijnen).
+function leesAangetast(naam, blijft) {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const y = (stap) => Math.round(verwacht.balken[0].lijnen[0].a + (stap * ia) / 2);
+  const stempel = (teken, ax, ay, houd = () => true) => {
+    const t = sjabloon(teken, ia);
+    for (let dy = 0; dy < t.hoogte; dy += 1) {
+      for (let dx = 0; dx < t.breedte; dx += 1) {
+        if (t.pixels[dy * t.breedte + dx] && houd(dx)) beeld.pixels[(ay - t.ankerY + dy) * beeld.breedte + ax - t.ankerX + dx] = 0;
+      }
+    }
+  };
+  stempel('sleutel-g', 110, y(6));
+  stempel('kop-zwart', 300, y(5));
+  stempel(naam, 300 - 4 - sjabloon(naam, ia).breedte, y(5), blijft);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const balkkoppen = leesBalkkoppen(kaal, raster, schaal, { zw });
+  const koppen = zoekNootkoppen(kaal, raster, schaal, { balkkoppen });
+  return zoekVoortekens(kaal, raster, schaal, { koppen, balkkoppen })[0].map((teken) => teken.soort);
+}
+
+test('voortekens: een mol of herstel in twee stukken met wit ertussen telt als één teken', () => {
+  // De stok los van de buik.
+  assert.deepEqual(leesAangetast('mol', (x) => x < 3 || x >= 9), ['mol']);
+  // Zonder dwarsstrepen blijven alleen de twee stokken van het herstelteken over.
+  assert.deepEqual(leesAangetast('herstel', (x) => x < 3 || x >= 10), ['herstel']);
+});
+
+test('voortekens: een kruis met afgebroken dwarsstrepen blijft een kruis, want de rechter stok staat hoger', () => {
+  assert.deepEqual(leesAangetast('kruis', (x) => x >= 4 && x < 17), ['kruis']);
+});
