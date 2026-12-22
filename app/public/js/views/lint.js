@@ -167,6 +167,12 @@ export function start(app) {
     if (focus) knoppen[index].focus();
   }
 
+  // De link Exporteren (#export) opent het tabblad waarin de export staat.
+  function naarExport() {
+    if (window.location.hash === '#export') selecteer(tabbladen.findIndex((tab) => tab.vlakken.includes('export')));
+  }
+  window.addEventListener('hashchange', naarExport);
+
   document.addEventListener('keydown', (gebeurtenis) => {
       if (!gebeurtenis.altKey || gebeurtenis.ctrlKey || gebeurtenis.metaKey) return;
       if (gebeurtenis.target instanceof Element && gebeurtenis.target.matches('input, select, textarea')) return;
@@ -177,6 +183,7 @@ export function start(app) {
 
   lijst.append(...knoppen);
   lint.append(lijst, ...panelen);
+  naarExport();
   lint.hidden = app.stand.partituur == null;
 
   const paletten = document.createElement('aside');
