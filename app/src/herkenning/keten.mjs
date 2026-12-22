@@ -6,7 +6,7 @@
 // en de herstelketen: herstelHerkenning, vulRustGaten, herstelTriolen, lege maten vullen, maatduur controleren, foute maten en
 // verdachte noten markeren.
 import { vingerafdruk } from '../model/vingerafdruk.mjs';
-import { zwartWit, papierDrempel, verkleinMet } from './beeld.mjs';
+import { zwartWit, otsuDrempel, papierDrempel, verkleinMet } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
 import { zetRechtop } from './rechtop.mjs';
@@ -34,6 +34,8 @@ import { vulLegeMaten, markeerFouteMaten } from '../controle/nabewerken.mjs';
 // (Suite Gothique, gescand op 300 dpi met 18,7 pixels per lijnafstand: 234 maten met een verkeerde duur, verkleind 152.)
 export const DOEL_LIJNAFSTAND = 12.5;
 const VERKLEIN_VANAF = 1.2;
+// Zijn de notenbalklijnen dunner dan dit (pixels), dan lezen we het blad ook met een hogere drempel.
+const DUNNE_LIJN = 1.5;
 
 // Eén grijze bladzijde ({ breedte, hoogte, pixels } met 0 = zwart, 255 = wit) herkennen. Geeft alle tussenresultaten (voor de
 // opbouw en voor metingen); zonder notenbalken is `raster.balken` leeg.
@@ -46,11 +48,16 @@ export function herkenPagina(origineel) {
     zw = zwartWit(grijs);
     schaal = meetSchaal(zw);
     raster = vindBalken(zw, schaal);
-    // Geen notenbalken: misschien lichtgrijze notenbalklijnen (een digitale pdf die de lijnen grijs tekent).
-    if (!raster.balken.length) {
-      zw = zwartWit(grijs, { drempel: papierDrempel(grijs.pixels) });
-      schaal = meetSchaal(zw);
-      raster = vindBalken(zw, schaal);
+    // Dunne of lichtgrijze notenbalklijnen (een digitale pdf op lage resolutie) vallen weg bij de gewone drempel,
+    // soms maar op een deel van de balken. Dan telt een lezing met een hogere drempel, als die meer balken vindt.
+    if (raster.balken.length && !(schaal?.lijndikte < DUNNE_LIJN)) return;
+    const papier = papierDrempel(grijs.pixels);
+    // Eerst halverwege (houdt de vormen het scherpst), dan pas vlak onder het papier.
+    for (const drempel of [Math.round((otsuDrempel(grijs.pixels) + papier) / 2), papier]) {
+      const licht = zwartWit(grijs, { drempel });
+      const lichtSchaal = meetSchaal(licht);
+      const lichtRaster = vindBalken(licht, lichtSchaal);
+      if (lichtRaster.balken.length > raster.balken.length) { zw = licht; schaal = lichtSchaal; raster = lichtRaster; }
     }
   };
   lees();
