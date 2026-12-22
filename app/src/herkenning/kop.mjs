@@ -414,7 +414,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     // staan (het tweede cijfer van 16, of een stuk van een C dat het weghalen van de lijnen losknipte). Geeft { maatsoort, rechts }
     // of null. Midden in de regel (`streng`) moet elk cijfer duidelijker lijken: een hele noot met tremolostreepjes eronder lijkt
     // anders op twee cijfers boven elkaar, en een verkeerde wissel geldt voor alle maten erna.
-    const isHaakje = (v) => v.onder - v.boven + 1 >= ia * 3 && v.rechts - v.links + 1 <= ia * 1.3;
+    const isHaakje = (v) => v.onder - v.boven + 1 >= ia * 3 && v.rechts - v.links + 1 >= ia * 0.45 && v.rechts - v.links + 1 <= ia * 1.3;
     const leesMaatsoort = (lijst, start, vorige, streng = false) => {
     let maatsoort = null;
     const begin = lijst[start];
@@ -426,7 +426,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         if (v.links > g.rechts + ia * 0.4) break;
         // Een haakje na een maatsoort over de hele balk begint een tweede maatsoort, als in 6/8 (3/4): die hoort niet bij de
         // cijfers. `rechts` schuift wel op tot voorbij het sluithaakje.
-        if (v.links > g.rechts && isHaakje(v) && g.onder - g.boven >= ia * 3) {
+        if (v.links > g.rechts && isHaakje(v) && g.onder - g.boven >= ia * 3 && g.rechts - g.links + 1 >= ia) {
           haakje = lijst.slice(start + k + 2).find((w) => isHaakje(w) && w.links - v.rechts <= ia * 3) ?? null;
           break;
         }
@@ -532,12 +532,12 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
           maatsoort = { teller: teller.n, noemer: noemer.n };
           return { maatsoort, opties: combinaties(), rechts: haakje?.rechts ?? g.rechts };
         }
-        // Midden in de regel: is het ene cijfer zeker en haalt het andere de strenge grens net niet, dan telt het toch, als de
-        // groep niet op een nootkop lijkt.
+        // Midden in de regel: is het ene cijfer zeker en haalt het andere de strenge grens net niet, dan geven we de maatsoort
+        // als optie mee (als de groep niet op een nootkop lijkt); de opbouw beslist met de lengte van de maten.
         const t = teller.n ?? teller.bijna;
         const o = noemer.n ?? noemer.bijna;
         if (streng && (teller.n || noemer.n) && t && o && !(t === 1 && o === 1) && NOEMERS.includes(o) && !kopIn(g, gb, go, 0.75)) {
-          return { maatsoort: { teller: t, noemer: o }, rechts: haakje?.rechts ?? g.rechts };
+          return { maatsoort: null, opties: [{ teller: t, noemer: o }], rechts: haakje?.rechts ?? g.rechts };
         }
         // Niet zeker: alleen als boven en onder iets op een cijfer lijkt (opties hebben minstens 0,7) en de groep weinig op een
         // nootkop lijkt (een akkoord met een stok, of een hele noot met tremolostreepjes eronder, lijkt anders op twee cijfers
