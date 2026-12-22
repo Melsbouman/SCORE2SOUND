@@ -31,6 +31,62 @@ const ANDERE = ['kruis', 'mol', 'herstel'];
 const VLAGGEN = ['vlag-8-op', 'vlag-8-neer', 'vlag-16-op', 'vlag-16-neer'];
 const GROEP_DREMPEL = 0.8;
 
+// Achtste rusten op hun vorm, ook als bolletje en staart op een scan los zijn geraakt (vaak door het weghalen van een
+// notenbalklijn) en het sjabloon niet past (oude lettertypen): van de tweede tussenruimte tot de vierde lijn, boven een
+// bolletje links, onder een dunne staart die schuin naar linksonder loopt. Een herstellingsteken heeft onderaan een
+// rechte streep tegen de rechterkant. Uitkomst: [{ links, rechts, boven, onder, ids }], ids de nummers van de vormen.
+export function zoekAchtsten(vormen, labels, breedte, balk, ia) {
+  const uit = [];
+  const stapOp = (y, x) => (y - balk.lijnen[0].a - balk.lijnen[0].b * x) / (ia / 2);
+  for (const staart of vormen) {
+    const x = (staart.links + staart.rechts) / 2;
+    const voet = stapOp(staart.onder, x);
+    if (voet < 5 || voet > 6.8 || stapOp(staart.boven, x) > 4.8 || staart.rechts - staart.links > ia * 1.45
+      || staart.onder - staart.boven < ia) continue;
+    const delen = [staart, ...vormen.filter((v) => v !== staart
+      && v.links >= staart.links - ia * 0.95 && v.rechts >= staart.links - ia * 0.35 && v.rechts <= staart.rechts + ia * 0.1
+      && stapOp(v.boven, x) >= 1.3 && stapOp(v.onder, x) <= 4.8)];
+    const links = Math.min(...delen.map((v) => v.links));
+    const rechts = Math.max(...delen.map((v) => v.rechts));
+    const boven = Math.min(...delen.map((v) => v.boven));
+    const onder = Math.max(...delen.map((v) => v.onder));
+    const w = (rechts - links + 1) / ia;
+    const h = (onder - boven + 1) / ia;
+    const top = stapOp(boven, x);
+    if (w < 0.65 || w > 1.45 || h < 1.7 || h > 2.45 || top < 1.3 || top > 3.2) continue;
+    const ids = new Set(delen.map((v) => v.id));
+    // Per rij de eerste en laatste zwarte pixel, van een deel van de hoogte.
+    const rijen = (van, tot) => {
+      const r = [];
+      for (let y = boven + Math.round((onder - boven) * van); y <= boven + Math.round((onder - boven) * tot); y += 1) {
+        let eerste = -1;
+        let laatste = -1;
+        for (let px = links; px <= rechts; px += 1) {
+          if (!ids.has(labels[y * breedte + px])) continue;
+          if (eerste < 0) eerste = px;
+          laatste = px;
+        }
+        if (eerste >= 0) r.push({ eerste, laatste });
+      }
+      return r;
+    };
+    const gemiddelde = (r, waarde) => r.reduce((som, rij) => som + waarde(rij), 0) / (r.length || 1);
+    const midden = (rij) => (rij.eerste + rij.laatste) / 2;
+    const breed = (rij) => (rij.laatste - rij.eerste + 1) / ia;
+    const voetStuk = rijen(0.65, 1);
+    if (!voetStuk.length || gemiddelde(voetStuk, breed) > 0.45) continue;
+    const voetMidden = gemiddelde(voetStuk, midden);
+    const plek = (voetMidden - links) / (rechts - links);
+    const kop = rijen(0, 0.45);
+    // De staart komt van rechtsboven, dus boven steekt er inkt rechts van de voet uit.
+    if (plek < 0.1 || plek > 0.75 || Math.max(...kop.map((rij) => rij.laatste)) - voetMidden < ia * 0.25) continue;
+    // Het bolletje: boven zit er inkt tegen de linkerkant, en die is breder dan de staart.
+    if (!kop.some((rij) => rij.eerste - links <= ia * 0.15 && breed(rij) >= 0.3) || !kop.some((rij) => breed(rij) >= 0.6)) continue;
+    uit.push({ links, rechts, boven, onder, ids });
+  }
+  return uit;
+}
+
 export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], balkkoppen = null, voortekens = null, noten = null } = {}) {
   const ia = schaal.lijnafstand;
   const { breedte } = kaal;
@@ -114,10 +170,12 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       const midden = ((kader.boven + kader.onder) / 2 - yOp(0, x)) / (ia / 2); // in stappen
       const vulling = pixels / ((kader.rechts - kader.links + 1) * (kader.onder - kader.boven + 1));
       // Een blokje van een oude meermaatsrust: gevuld, smal, van de tweede lijn tot de middelste of tot de vierde lijn.
-      if (w >= 0.3 && w <= 0.9 && vulling >= 0.8) {
+      // Het hoge blokje mag een spleetje hebben (een kwartrust vult nog niet de helft van zijn kader); het lage blokje is
+      // minstens bijna een lijnafstand hoog (anders is het het losse bolletje van een achtste rust).
+      if (w >= 0.3 && w <= 0.9 && vulling >= 0.75) {
         const bovenStap = (kader.boven - yOp(0, x)) / (ia / 2);
         const onderStap = (kader.onder - yOp(0, x)) / (ia / 2);
-        if (Math.abs(bovenStap - 2) <= 0.6 && Math.abs(onderStap - 4) <= 0.6) return 'twee';
+        if (vulling >= 0.8 && h >= 0.9 && Math.abs(bovenStap - 2) <= 0.6 && Math.abs(onderStap - 4) <= 0.6) return 'twee';
         if (Math.abs(bovenStap - 2) <= 0.6 && Math.abs(onderStap - 6) <= 0.6) return 'vier';
       }
       if (w >= 0.7 && w <= 1.7 && h >= 0.3 && h <= 0.75 && vulling >= 0.75) {
@@ -139,6 +197,9 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
         const beste = sjablonen.filter((t) => t.rust || kopErnaast)
           .map((t) => ({ t, score: vergelijkVorm(isZwart, kader, t) })).sort((p, q) => q.score - p.score)[0];
         if (!beste.t.rust || beste.score < drempel) return null;
+        // Een kwartrust is ongeveer drie lijnafstanden hoog en ruim een breed; een kort of smal stuk is de staart van een
+        // achtste rust of een eind maatstreep.
+        if (beste.t.soort === 'kwart' && (h < 2 || w < 0.55)) return null;
         // Tussen achtste, zestiende en tweeëndertigste rust zegt de hoogte meer dan de vorm (lettertypen verschillen vooral in de
         // vorm van de haakjes): een achtste is ongeveer 1,7 lijnafstand hoog, een zestiende 2,7, een tweeëndertigste 3,7.
         if (['8', '16', '32'].includes(beste.t.soort)) return h < 2.25 ? '8' : h < 3.2 ? '16' : '32';
@@ -146,7 +207,7 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       }
       return null;
     };
-    const kandidaten = vormen.filter((vorm) => {
+    let kandidaten = vormen.filter((vorm) => {
       const x = (vorm.links + vorm.rechts) / 2;
       if (x < kopEinde || x > balk.rechts) return false;
       if (vorm.onder < yOp(-1, x) || vorm.boven > yOp(9, x) || bezet(vorm)) return false;
@@ -156,6 +217,27 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       if ((koppen[b] ?? []).some((kop) => Math.abs(x - kop.x) <= ia * 0.6)) return false;
       return !meermaats.some((bar) => bar.links <= vorm.rechts && bar.rechts >= vorm.links);
     });
+    // Cijfers van een maatsoort midden in of aan het eind van de balk staan vlak na een maatstreep boven elkaar: elk een
+    // halve balk hoog, het ene tot de middelste lijn en het andere daaronder. Verder van een streep kan zo'n stapel een
+    // rust zijn die op de middelste lijn in tweeën is gevallen.
+    const halveBalk = (v, boven) => {
+      const x = (v.links + v.rechts) / 2;
+      return Math.abs(v.boven - yOp(boven, x)) <= ia * 0.35 && Math.abs(v.onder - yOp(boven + 4, x)) <= ia * 0.35;
+    };
+    const naStreep = (v) => (strepen[b] ?? []).some((s) => s.rechts < v.links + 2 && v.links - s.rechts <= ia * 1.3);
+    const cijfer = (v) => naStreep(v) && [0, 4].some((boven) => halveBalk(v, boven) && vormen.some((o) => o !== v && halveBalk(o, 4 - boven)
+      && Math.min(v.rechts, o.rechts) - Math.max(v.links, o.links) >= ia * 0.5));
+    kandidaten = kandidaten.filter((v) => !cijfer(v));
+    // Achtste rusten op hun vorm eerst; hun stukken doen verder niet mee.
+    const gebruikt = new Set();
+    const vrij = vormen.filter((vorm) => vorm.links >= kopEinde && vorm.rechts <= balk.rechts
+      && !(strepen[b] ?? []).some((streep) => streep.links <= vorm.rechts && streep.rechts >= vorm.links));
+    for (const achtste of zoekAchtsten(vrij, labels, breedte, balk, ia)) {
+      if (!kandidaten.some((v) => achtste.ids.has(v.id)) || [...achtste.ids].some((id) => gebruikt.has(id))) continue;
+      for (const id of achtste.ids) gebruikt.add(id);
+      uit.push({ x: Math.round((achtste.links + achtste.rechts) / 2), soort: '8', links: achtste.links, rechts: achtste.rechts });
+    }
+    kandidaten = kandidaten.filter((v) => !gebruikt.has(v.id));
     // Stukken die elkaar (bijna) raken, als groepje.
     const ouder = kandidaten.map((_, i) => i);
     const wortel = (i) => (ouder[i] === i ? i : (ouder[i] = wortel(ouder[i])));
