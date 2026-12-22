@@ -13,6 +13,7 @@
 // soort 'kruis', 'mol' of 'herstel'.
 import { vindVormen } from './vormen.mjs';
 import { sjabloon, vergelijkVorm } from './sjablonen.mjs';
+import { zoekAchtsten } from './rusten.mjs';
 
 const SOORTEN = ['kruis', 'mol', 'herstel'];
 const RUSTEN = ['rust-kwart', 'rust-8', 'rust-16'];
@@ -36,6 +37,8 @@ export function zoekVoortekens(kaal, raster, schaal, { koppen = [], rusten = [],
       const x = (v.links + v.rechts) / 2;
       return x > kopEinde && x <= balk.rechts && v.onder >= yOp(-6, x) && v.boven <= yOp(14, x) && !wissels.some((w) => x >= w.x && x <= w.rechts);
     });
+    // Een achtste rust (rusten.mjs), heel of in stukken, is geen voorteken.
+    const rustStukken = new Set(zoekAchtsten(bijBalk, labels, breedte, balk, ia).flatMap((r) => [...r.ids]));
     // Smalle, hoge vormen: haakjes rond een voorteken.
     const haakjes = bijBalk.filter((v) => {
       const w = (v.rechts - v.links + 1) / ia;
@@ -47,6 +50,7 @@ export function zoekVoortekens(kaal, raster, schaal, { koppen = [], rusten = [],
     // stok), niet op de plek van een rust.
     const stukken = bijBalk.filter((v) => (v.rechts - v.links + 1) <= ia * 1.5 && (v.onder - v.boven + 1) <= ia * 3.6
       && !noten.some((kop) => kop.x >= v.links && kop.x <= v.rechts && kop.y >= v.boven && kop.y <= v.onder)
+      && !rustStukken.has(v.id)
       && !rustenHier.some((rust) => rust.links <= v.rechts && rust.rechts >= v.links));
     // Het weghalen van de notenbalklijnen knipt soms een voorteken in stukken (de buik van een mol raakt de stok precies op een
     // lijn). Stukken die elkaar (bijna) raken, nemen we daarom ook samen.
