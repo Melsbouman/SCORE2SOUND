@@ -570,6 +570,7 @@ export function start(app) {
                 project: { id: geopend.id, naam: geopend.naam },
                 versies: geopend.versies ?? []
               });
+              window.location.hash = 'weergave';
             } catch (fout) {
               status = fout.message || nietBereikbaar;
               teken();

@@ -53,7 +53,7 @@ function toonScherm(scherm) {
     vlak.classList.toggle('scherm-weg', !zichtbaar.has(vlak.id));
   }
   // Vlakken die het lint in zijn tabbladen of het palettenpaneel in zich heeft gezet, volgen dat lint of paneel.
-  for (const vlak of hoofd?.querySelectorAll('.lint__paneel > section, .paletten > section') ?? []) vlak.classList.remove('scherm-weg');
+  for (const vlak of hoofd?.querySelectorAll('.lint__paneel section, .paletten > section') ?? []) vlak.classList.remove('scherm-weg');
 }
 
 export function vernieuw() {
