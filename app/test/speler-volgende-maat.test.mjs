@@ -30,7 +30,7 @@ test('Volgende maat schuift na pauze bij elke klik een maat door, ook de voortga
       stand: { partituur: { partijen: [{ maten: maten() }] } },
       meld: (naam, gegevens) => { if (naam === 'naar-maat') zetSpeelpositie(gegevens.maat); },
     };
-    ${stuk('  function zetSpeelpositie(maat) {', '\n  }\n')}
+    ${stuk('  function zetSpeelpositie(maat, vanaf = 0) {', '\n  }\n')}
     ${stuk("  volgende.addEventListener('click'", '\n  });\n')}
     return { klik: () => klik(), stand: () => ({ tijd: geluid.seq.currentTime, breedte: balk.style.width }) };
   `)();
