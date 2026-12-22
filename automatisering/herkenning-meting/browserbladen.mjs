@@ -38,7 +38,6 @@ async function ontcijfer(bytes) {
 const [pdf, voorvoegsel] = process.argv.slice(2);
 const bladen = await grijzeBladen(new Uint8Array(await readFile(pdf)), { ontcijfer });
 proces.stdin.end();
-proces.stdin.end();
 for (const [i, blad] of bladen.entries()) {
   const kop = Buffer.from(`P5
 ${blad.breedte} ${blad.hoogte}
