@@ -103,6 +103,40 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     return true;
   };
 
+  // Een zwarte "kop" in een waardestreep: vanuit het midden loopt een dikke zwarte strook naar links en rechts veel verder dan
+  // een kop (of twee koppen van een akkoord) breed is. We volgen de strook kolom voor kolom, zodat een schuine streep meetelt.
+  // Een hulplijn of rest van een notenbalklijn is dunner dan die strook en telt niet.
+  const minDik = Math.max(Math.ceil(schaal.lijndikte) + 1, Math.round(ia * 0.35));
+  const strookRond = (x, y) => {
+    if (!zwart(x, y)) return null;
+    let boven = y;
+    while (zwart(x, boven - 1) && y - boven < ia) boven -= 1;
+    let onder = y;
+    while (zwart(x, onder + 1) && onder - y < ia) onder += 1;
+    return { boven, onder };
+  };
+  const loopt = (x, y, richting, ver) => {
+    let yy = y;
+    let d = 0;
+    while (d < ver) {
+      const xx = x + richting * (d + 1);
+      // De streep schuift per kolom hoogstens een pixel of twee.
+      const s = strookRond(xx, yy) ?? strookRond(xx, yy - 1) ?? strookRond(xx, yy + 1);
+      if (!s || s.onder - s.boven + 1 < minDik) break;
+      // Bij een stok is de strook hoog: daar houden we de hoogte vast.
+      if (s.onder - s.boven + 1 <= ia * 0.8) yy = Math.round((s.boven + s.onder) / 2);
+      d += 1;
+    }
+    return d;
+  };
+  const inWaardestreep = (x, y) => {
+    const s = strookRond(x, y);
+    if (!s || s.onder - s.boven + 1 < minDik) return false;
+    const midden = s.onder - s.boven + 1 <= ia * 0.8 ? Math.round((s.boven + s.onder) / 2) : y;
+    const ver = Math.round(ia * 2.4);
+    return loopt(x, midden, -1, ver) + loopt(x, midden, 1, ver) >= ver;
+  };
+
   return raster.balken.map((balk, b) => {
     const treffers = [];
     const yOp = (stap, x) => balk.lijnen[0].a + balk.lijnen[0].b * x + (stap * ia) / 2;
@@ -139,7 +173,7 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
               }
             }
           }
-          if (beste.ja && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: !!t.gewoon });
+          if (beste.ja && !(t.soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: !!t.gewoon });
         }
       }
     }
