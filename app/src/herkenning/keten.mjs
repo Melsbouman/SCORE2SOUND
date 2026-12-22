@@ -27,6 +27,7 @@ import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
 import { markeerVerdachteNoten } from '../model/verdacht.mjs';
 import { controleerMaatduur, maatsoortVermoedens } from '../controle/maatduur.mjs';
+import { lijktHandschrift, HANDSCHRIFT_TEKST } from './handschrift.mjs';
 import { vulLegeMaten, markeerFouteMaten } from '../controle/nabewerken.mjs';
 
 // De lijnafstand (pixels) waarop de herkenning werkt; een blad met meer dan VERKLEIN_VANAF keer zoveel wordt eerst verkleind.
@@ -126,6 +127,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   const meldingen = [
     ...overgeslagen.map(({ blad }) => herkenMelding(`Pagina ${blad} is overgeslagen: daar kon de app geen muziek lezen.`)),
     ...bladenZonderBalken.map((blad) => herkenMelding(`Op pagina ${blad} zijn geen notenbalken gevonden.`)),
+    ...metBalken.filter((pagina) => pagina.handschrift).map(({ blad }) => herkenMelding(`Pagina ${blad} ${HANDSCHRIFT_TEKST}`)),
     ...(rustGaten.meldingen ?? []),
     ...(triolen.meldingen ?? []),
     ...maatMeldingen,
@@ -151,7 +153,8 @@ export function maakHerkenner() {
       const blad = pagina + opschuiving + j;
       const herkomst = { pagina, draai: deel.herkomst?.draai ?? 0, helft: deel.herkomst?.helft ?? null };
       try {
-        paginas.push({ ...herkenPagina(deel), blad, herkomst });
+        const gelezen = herkenPagina(deel);
+        paginas.push({ ...gelezen, handschrift: lijktHandschrift(deel, gelezen), blad, herkomst });
       } catch {
         overgeslagen.push({ blad: pagina, reden: 'fout' });
       }
