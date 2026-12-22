@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { zwartWit, papierDrempel, otsuDrempel, verkleinMet } from '../src/herkenning/beeld.mjs';
 import { meetSchaal } from '../src/herkenning/schaal.mjs';
 import { vindBalken } from '../src/herkenning/raster.mjs';
+import { herkenPagina } from '../src/herkenning/keten.mjs';
 import { maakBlad } from './hulp/blad.mjs';
 
 // Een blad met lichtgrijze notenbalklijnen (grijs 170) en een groot zwart vlak (zoals een titel): Otsu legt de drempel
@@ -30,6 +31,17 @@ test('zwartWit met de papierdrempel vindt de grijze notenbalken, met Otsu niet',
 test('zwartWit: een gegeven drempel telt (tot en met de drempel is zwart)', () => {
   const beeld = { breedte: 3, hoogte: 1, pixels: Uint8Array.from([100, 150, 200]) };
   assert.deepEqual([...zwartWit(beeld, { drempel: 150 }).pixels], [1, 1, 0]);
+});
+
+// Een pdf op lage resolutie: lijnen van 1 pixel, op de ene balk zwart en op de andere (tussen twee pixels in) grijs.
+test('herkenPagina: vindt ook de balken met grijze lijnen als de gewone drempel er al een paar vindt', () => {
+  const { beeld } = maakBlad({ balken: 5, lijnafstand: 10, lijndikte: 1, afstandBalken: 220, koppen: false, maatstrepen: false });
+  for (let y = 500; y < beeld.hoogte; y += 1) {
+    for (let x = 0; x < beeld.breedte; x += 1) if (beeld.pixels[y * beeld.breedte + x] === 0) beeld.pixels[y * beeld.breedte + x] = 170;
+  }
+  for (let y = 20; y < 120; y += 1) for (let x = 100; x < 1100; x += 1) beeld.pixels[y * beeld.breedte + x] = 0;
+  assert.equal(balken(zwartWit(beeld)), 2);
+  assert.equal(herkenPagina(beeld).raster.balken.length, 5);
 });
 
 test('verkleinMet: het gemiddelde van het bedekte stuk, ook bij een gebroken factor', () => {
