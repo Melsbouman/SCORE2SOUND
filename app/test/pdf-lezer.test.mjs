@@ -73,3 +73,19 @@ test('een verkeerde /Length (te lang) valt terug op endstream', async () => {
   const pdf = await openPdf(new Uint8Array(Buffer.from(`%PDF-1.4${LF}1 0 obj << /Length 999 >> stream${LF}abc${LF}endstream endobj${LF}`, 'latin1')));
   assert.equal(naarTekst(await pdf.stroom(1)), 'abc');
 });
+
+test('bytes na het einde van een gecomprimeerde stroom gooien de inhoud niet weg', async () => {
+  const data = Buffer.concat([deflateSync(Buffer.from('0 g 1 2 3 4 re f', 'latin1')), Buffer.from('rommel')]);
+  const bytes = Buffer.concat([
+    Buffer.from(`%PDF-1.4\n1 0 obj << /Length ${data.length} /Filter /FlateDecode >> stream\n`, 'latin1'),
+    data, Buffer.from('\nendstream endobj\n', 'latin1'),
+  ]);
+  const pdf = await openPdf(new Uint8Array(bytes));
+  assert.equal(naarTekst(await pdf.stroom(1)), '0 g 1 2 3 4 re f');
+});
+
+test('een pagina erft de draaiing van haar ouder', async () => {
+  const bron = naarTekst(maakPdf()).replace('/Count 2', '/Count 2 /Rotate 90').replace('/MediaBox [0 0 842 595]', '/MediaBox [0 0 842 595] /Rotate 0');
+  const pdf = await openPdf(new Uint8Array(Buffer.from(bron, 'latin1')));
+  assert.deepEqual(pdf.paginas.map((pagina) => pagina.woordenboek.match(/\/Rotate\s+(\d+)/)?.[1]), ['90', '0']);
+});
