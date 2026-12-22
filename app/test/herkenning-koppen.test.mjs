@@ -215,7 +215,7 @@ function kopOpLijn(metStok) {
       }
     },
   });
-  return zoekMetLijnen(beeld);
+  return zoekMetLijnen(beeld)[0];
 }
 
 test('een halve kop op een lijn telt mee als er een stok aan zit', () => {
