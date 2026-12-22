@@ -190,3 +190,35 @@ test('in een waardestreep zit geen zwarte kop; twee koppen naast elkaar wel', ()
   assert.deepEqual(gevonden.filter((kop) => kop.x < 600), [], 'niets in de strepen');
   assert.deepEqual(gevonden.filter((kop) => kop.x > 600).map((kop) => [kop.stap, kop.soort]), [[5, 'zwart'], [4, 'zwart']]);
 });
+
+// Een smalle open kop op de middelste lijn: te veel van de rand verdwijnt met de lijn voor een
+// gewone treffer. Met een stok eraan en wit binnen de rand telt hij toch.
+function kopOpLijn(metStok) {
+  const { beeld } = bladMetKoppen([], {
+    extra: ({ beeld: blad, verwacht, lijnafstand }) => {
+      const cy = Math.round(verwacht.balken[0].lijnen[0].a + 2 * lijnafstand);
+      const hoek = (-40 * Math.PI) / 180;
+      let rechts = 400;
+      for (let dy = -lijnafstand; dy <= lijnafstand; dy += 1) {
+        for (let dx = -lijnafstand; dx <= lijnafstand; dx += 1) {
+          const u = (dx * Math.cos(hoek) + dy * Math.sin(hoek)) / (0.6 * lijnafstand);
+          const v = (-dx * Math.sin(hoek) + dy * Math.cos(hoek)) / (0.43 * lijnafstand);
+          const r = Math.sqrt(u * u + v * v);
+          if (r > 1 || r < 0.7) continue;
+          blad.pixels[(cy + dy) * blad.breedte + 400 + dx] = 0;
+          if (dy === -3) rechts = Math.max(rechts, 400 + dx);
+        }
+      }
+      if (!metStok) return;
+      for (let x = rechts - 1; x < rechts + 2; x += 1) {
+        for (let y = cy - 70; y <= cy - 2; y += 1) blad.pixels[y * blad.breedte + x] = 0;
+      }
+    },
+  });
+  return zoekMetLijnen(beeld);
+}
+
+test('een halve kop op een lijn telt mee als er een stok aan zit', () => {
+  assert.deepEqual(kopOpLijn(true).map((k) => [k.stap, k.soort]), [[4, 'half']]);
+  assert.deepEqual(kopOpLijn(false), []);
+});
