@@ -243,30 +243,64 @@ test('een halve "kop" aan de stok van een zwarte kop (het haakje van een vlag) t
 });
 
 // Een korrelige zwarte kop (grijs gedrukt, veel witte pikkels) komt net niet bij de drempel; met een rechte stok telt hij toch.
-// Een schuine lijn (de staart van een achtste rust onder zijn bolletje) is geen stok.
-test('een korrelige zwarte kop telt mee met een rechte stok, niet zonder stok of met een schuine', () => {
-  const blad = (helling) => bladMetKoppen([{ balk: 0, x: 200, stap: 5, soort: 'zwart' }], {
-    extra: ({ beeld, verwacht, lijnafstand }) => {
-      const y = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * lijnafstand);
-      const t = sjabloon('kop-zwart', lijnafstand);
-      for (let dy = -t.ankerY; dy < t.hoogte - t.ankerY; dy += 1) {
-        for (let x = 200; x < 200 + t.breedte; x += 1) {
-          const midden = Math.abs(dy) <= 2 && Math.abs(x - 200 - t.breedte / 2) <= 3;
-          if (!midden && (x * 7 + (y + dy) * 3) % 9 < 2) beeld.pixels[(y + dy) * beeld.breedte + x] = 255;
-        }
-      }
-      if (helling === null) return;
+function korreligeKop(beeld, t, links, y) {
+  for (let dy = -t.ankerY; dy < t.hoogte - t.ankerY; dy += 1) {
+    for (let x = links; x < links + t.breedte; x += 1) {
+      const midden = Math.abs(dy) <= 2 && Math.abs(x - links - t.breedte / 2) <= 3;
+      if (!midden && (x * 7 + (y + dy) * 3) % 9 < 2) beeld.pixels[(y + dy) * beeld.breedte + x] = 255;
+    }
+  }
+}
+
+// Zo'n kop op stap 5, met een "stok" rechts omhoog: helling 0 is recht (anders schuin), dik is de breedte in pixels.
+const korrelBlad = ({ helling = 0, dik = 2, extra = () => {} }) => bladMetKoppen([{ balk: 0, x: 200, stap: 5, soort: 'zwart' }], {
+  extra: ({ beeld, verwacht, lijnafstand }) => {
+    const y = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * lijnafstand);
+    const t = sjabloon('kop-zwart', lijnafstand);
+    korreligeKop(beeld, t, 200, y);
+    if (helling !== null) {
       for (let d = 2; d <= 3.5 * lijnafstand; d += 1) {
         const x = 200 + t.breedte - 2 - Math.round(helling * d);
-        beeld.pixels[(y - d) * beeld.breedte + x] = 0;
-        beeld.pixels[(y - d) * beeld.breedte + x + 1] = 0;
+        for (let w = 0; w < dik; w += 1) beeld.pixels[(y - d) * beeld.breedte + x + w] = 0;
       }
-    },
-  });
-  const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
-  assert.deepEqual(soorten(blad(0)), ['zwart']);
-  assert.deepEqual(soorten(blad(null)), []);
-  assert.deepEqual(soorten(blad(-0.3)), []);
+    }
+    extra({ beeld, t, y });
+  },
+});
+const soortenOp = (blad) => zoekMetLijnen(blad.beeld)[0].map((k) => k.soort);
+
+// Een schuine lijn (de staart van een achtste rust onder zijn bolletje) is geen stok.
+test('een korrelige zwarte kop telt mee met een rechte stok, niet zonder stok of met een schuine', () => {
+  assert.deepEqual(soortenOp(korrelBlad({})), ['zwart']);
+  assert.deepEqual(soortenOp(korrelBlad({ helling: null })), []);
+  assert.deepEqual(soortenOp(korrelBlad({ helling: -0.3 })), []);
+});
+
+test('zo\'n kop telt niet met een dikke "stok" (het lijf van een kwartrust)', () => {
+  assert.deepEqual(soortenOp(korrelBlad({ dik: 12 })), []);
+});
+
+// Een waardestreep langs een notenbalklijn gaat met die lijn weg: hij staat dan alleen nog in het beeld met lijnen.
+test('zo\'n kop aan het einde van een dikke streep is geen kop', () => {
+  const zonder = zwartWit(korrelBlad({}).beeld);
+  const met = zwartWit(korrelBlad({ extra: ({ beeld, y }) => {
+    for (let yy = y - 4; yy <= y + 4; yy += 1) for (let x = 208; x < 290; x += 1) beeld.pixels[yy * beeld.breedte + x] = 0;
+  } }).beeld);
+  const schaal = meetSchaal(zonder);
+  const raster = vindBalken(zonder, schaal);
+  const koppen = (zw) => zoekNootkoppen(verwijderLijnen(zonder, raster, schaal), raster, schaal, { zw })[0];
+  assert.equal(koppen(zonder).length, 1);
+  assert.deepEqual(koppen(met), []);
+});
+
+test('zo\'n kop een halve plek naast een gewone kop is dezelfde kop', () => {
+  const blad = korrelBlad({ extra: ({ beeld, t, y }) => {
+    // Een gave kop schuin erboven, een halve plek hoger.
+    for (let dy = -t.ankerY; dy < t.hoogte - t.ankerY; dy += 1) {
+      for (let x = 0; x < t.breedte; x += 1) if (t.pixels[(dy + t.ankerY) * t.breedte + x]) beeld.pixels[(y + dy - 10) * beeld.breedte + 200 + 15 + x] = 0;
+    }
+  } });
+  assert.equal(soortenOp(blad).length, 1);
 });
 
 test('een halve "kop" met een schuine staart eronder (het bolletje van een achtste rust) telt niet', () => {
