@@ -24,6 +24,7 @@ import { bouwPartituur } from './opbouw.mjs';
 import { herstelHerkenning } from '../model/herstel.mjs';
 import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
+import { herstelMaatduur } from '../model/maatduurherstel.mjs';
 import { markeerVerdachteNoten } from '../model/verdacht.mjs';
 import { controleerMaatduur, maatsoortVermoedens } from '../controle/maatduur.mjs';
 import { vulLegeMaten, markeerFouteMaten } from '../controle/nabewerken.mjs';
@@ -110,7 +111,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   const bladenZonderBalken = paginas.filter((pagina) => !pagina.raster?.balken?.length).map((pagina) => pagina.herkomst?.pagina ?? pagina.blad);
   const metBalken = paginas.filter((pagina) => pagina.raster?.balken?.length);
   if (!metBalken.length) throw fout('Op deze bladzijden zijn geen notenbalken gevonden.', 'geen-notenbalken');
-  let partituur = bouwPartituur(metBalken, { titel });
+  let partituur = bouwPartituur(metBalken, { titel, metLezing: true });
   partituur = {
     ...partituur,
     bron: { herkenning: 'browser', bladen: metBalken.map((pagina) => ({ nummer: pagina.blad, breedte: pagina.breedte, hoogte: pagina.hoogte, herkomst: pagina.herkomst })) },
@@ -118,7 +119,8 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   partituur = herstelHerkenning(partituur);
   const rustGaten = vulRustGaten(partituur);
   const triolen = herstelTriolen(rustGaten.partituur);
-  partituur = vulLegeMaten(triolen.partituur);
+  const maatduren = herstelMaatduur(triolen.partituur);
+  partituur = vulLegeMaten(maatduren.partituur);
   const maatMeldingen = [...controleerMaatduur(partituur), ...maatsoortVermoedens(partituur)];
   partituur = markeerVerdachteNoten(markeerFouteMaten(partituur, maatMeldingen));
   const meldingen = [
@@ -126,6 +128,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
     ...bladenZonderBalken.map((blad) => herkenMelding(`Op pagina ${blad} zijn geen notenbalken gevonden.`)),
     ...(rustGaten.meldingen ?? []),
     ...(triolen.meldingen ?? []),
+    ...maatduren.meldingen,
     ...maatMeldingen,
   ];
   return { partituur, meldingen, bladenZonderBalken };
