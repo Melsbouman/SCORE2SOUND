@@ -63,3 +63,9 @@ Haalt de bladzijden uit een pdf zoals de herkenning in de browser ze ziet (op de
 Toont per balk het gedrukte maatnummer, de repetitiecijfers in een vierkant of rondje en de hokjes voor een eerste en tweede eind.
 * **Gebruik:** `node automatisering/herkenning-meting/ankers.mjs <map>/galop-p1.pgm ...`
 
+
+### 12. `antwoordbladen.mjs`, `antwoordmuziek.mjs` en `antwoordbladen-render.py`
+Meet noot voor noot tegen een exact antwoord. Maakt vier eigen stukken met een vast zaad (samen vier voortekeningen en vier maatsoorten), zet die met Verovio in elk meegeleverd muzieklettertype en rendert ze op 150, 200 en 300 dpi, schoon en als nagemaakte scan (ruis, kleine draaiing, vaagheid). De herkenning is de keten uit `pijplijn.mjs`.
+* **Gebruik:** `node automatisering/herkenning-meting/antwoordbladen.mjs [--uit <json>] [--vorige <json>] [--map <map>] [--muziek <musicxml>] [--lettertype <namen>] [--dpi <waarden>]` (namen en waarden met komma's). Vraagt python met PyMuPDF en Pillow (`PYTHON` voor een andere python); `npm ci` in `app/` moet gedaan zijn. `HERK` werkt hier ook.
+* **Uitvoer:** Een rij per lettertype, resolutie en variant: goede noten (toonhoogte, voorteken en duur kloppen), fouten in toonhoogte, voorteken en duur, gemiste en extra noten, goed gelezen voortekens bij noten, rusten, gelezen maten en maten met een foute maatsoort of voortekening, met daaronder de vaakste fouten. `--vorige` toont het verschil, `--uit` bewaart de meting. De bladen komen buiten het repo (standaard in de tijdelijke map).
+* **Grens:** alleen vioolsleutel en één stem, zonder bindbogen, triolen, akkoorden of meermaatsrusten. Het zegt niets over echte scans; daarvoor zijn `testset.mjs` en `devils-galop.mjs`.
