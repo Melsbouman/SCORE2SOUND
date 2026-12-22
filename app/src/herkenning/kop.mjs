@@ -227,7 +227,9 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
       const onder = stapVan(kader.onder, xm);
       const scores = Object.fromEntries(sleutels.map((t) => [t.soort, vergelijkVorm(inSleutel, kader, t)]));
       let soort = null;
-      if (boven <= -1.2 && onder >= 9.5 && onder - boven >= 10.5) soort = 'G';
+      // Lijkt de vorm duidelijk op de G-sleutel, dan mag hij boven of onder wat minder ver uitsteken (een ander lettertype, of een
+      // blad dat net iets scheef ligt).
+      if (onder - boven >= 10.5 && ((boven <= -1.2 && onder >= 9.5) || (scores.G >= 0.75 && boven <= -0.7 && onder >= 8.5))) soort = 'G';
       else if (onder - boven >= 5.5 && onder - boven <= 9.8 && boven >= -2.6 && onder <= 10.5) soort = scores.F >= scores.C ? 'F' : 'C';
       if (!soort || scores[soort] < 0.55) return null;
       // De lijn van de sleutel (van onder geteld): G op de tweede, F op de vierde; een C-sleutel staat met zijn midden op een lijn.
@@ -481,6 +483,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         if (Math.abs(stapVan(k.boven, gm) - van) > 1 || Math.abs(stapVan(k.onder, gm) - tot) > 1) return niets;
         let getal = '';
         let zeker = true;
+        let bijna = null;
         let opties = [];
         const delen = cijfersIn(k);
         for (const [plek, deel] of delen.entries()) {
@@ -507,11 +510,14 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
           // liggen een 3 en een 9 of een 3 en een 5 dicht bij elkaar; dan liever geen maatsoort dan een verkeerde).
           const [beste, tweede] = kansen;
           if (beste.score < 0.85 || (beste.score < 0.9 && tweede && beste.score - tweede.score < 0.05)) zeker = false;
-          if (streng && beste.score < 0.92) zeker = false;
+          if (streng && beste.score < 0.92) {
+            if (zeker && delen.length === 1 && beste.score >= 0.89) bijna = beste.n;
+            zeker = false;
+          }
           getal += String(beste.n);
         }
         const n = Number(getal);
-        if (!zeker || !getal || n < 1 || n > 16 || (toegestaan && !toegestaan.includes(n))) return { n: null, opties };
+        if (!zeker || !getal || n < 1 || n > 16 || (toegestaan && !toegestaan.includes(n))) return { n: null, bijna, opties };
         return { n, opties: [{ n, score: 1 }, ...(delen.length === 1 ? opties.filter((o) => o.n !== n) : [])] };
       };
       if (gb >= -1.2 && gb <= 1 && go >= 7 && go <= 9.2 && breed <= 4) {
@@ -525,6 +531,13 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         if (teller.n && noemer.n && !(teller.n === 1 && noemer.n === 1)) {
           maatsoort = { teller: teller.n, noemer: noemer.n };
           return { maatsoort, opties: combinaties(), rechts: haakje?.rechts ?? g.rechts };
+        }
+        // Midden in de regel: is het ene cijfer zeker en haalt het andere de strenge grens net niet, dan telt het toch, als de
+        // groep niet op een nootkop lijkt.
+        const t = teller.n ?? teller.bijna;
+        const o = noemer.n ?? noemer.bijna;
+        if (streng && (teller.n || noemer.n) && t && o && !(t === 1 && o === 1) && NOEMERS.includes(o) && !kopIn(g, gb, go, 0.75)) {
+          return { maatsoort: { teller: t, noemer: o }, rechts: haakje?.rechts ?? g.rechts };
         }
         // Niet zeker: alleen als boven en onder iets op een cijfer lijkt (opties hebben minstens 0,7) en de groep weinig op een
         // nootkop lijkt (een akkoord met een stok, of een hele noot met tremolostreepjes eronder, lijkt anders op twee cijfers
