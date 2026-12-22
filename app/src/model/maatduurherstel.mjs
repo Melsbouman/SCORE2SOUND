@@ -13,7 +13,7 @@ const MAX_WIJZIGINGEN = 3;
 // Zoveel uitkomsten per telplek onthouden; de op één na beste is nodig om te zien of de beste duidelijk is.
 const BREEDTE = 6;
 export const INSTELLING = {
-  grens: 3.6, marge: 1, ruimte: 1.5, plek: 0.6, deling: 1.6, groep: 2, los: 1, weg: 4.5, punt: 2, half: 2, rust: 2.5, rustWeg: 3.5, buren: 0.7,
+  grens: 3.6, marge: 1, ruimte: 1.5, plek: 0.6, deling: 1.6, groep: 2, los: 1, weg: 4.5, punt: 2, half: 2, rust: 2.5, rustWeg: 3.5, buren: 0.7, langer: 2.5, akkoord: 2,
 };
 
 const maatLengte = (maat) => ((maat.maatsoort?.teller ?? 4) * 1920) / (maat.maatsoort?.noemer ?? 4);
@@ -48,7 +48,7 @@ function ontleed(duur) {
 }
 
 // De mogelijke lezingen van een deel: [{ duur, kost, weg }]. De eerste is hoe het gelezen is.
-function lezingen(deel, buren) {
+function lezingen(deel, buren, tekort, volgende) {
   const uit = [{ duur: deel.duur, kost: 0 }];
   const { element } = deel;
   const { lezing } = element;
@@ -56,14 +56,20 @@ function lezingen(deel, buren) {
   if (element.tuplet || !nu || element.heleMaat) return uit;
   const k = INSTELLING;
   const erbij = (duur, kost) => {
-    if (Number.isInteger(duur) && duur >= 60) uit.push({ duur, kost: buren?.includes(duur) && buren.every((b) => b === duur) ? kost * k.buren : kost });
+    if (!Number.isInteger(duur) || duur < 60) return;
+    const alsBuren = Boolean(buren?.includes(duur) && buren.every((b) => b === duur));
+    // Aan de rand van een groep is er maar één buur; dat bewijst te weinig om een te korte maat mee te vullen.
+    const veel = alsBuren && buren.length > 1;
+    const extra = tekort && duur > deel.duur && !veel ? k.langer : 0;
+    uit.push({ duur, kost: (alsBuren ? kost * k.buren : kost) + extra });
   };
   const maal = nu.punt ? 1.5 : 1;
   if (element.soort === 'rust') {
     if (nu.basis < 1920) erbij(nu.basis * 2 * maal, k.rust);
     if (nu.basis > 60) erbij((nu.basis / 2) * maal, k.rust);
     erbij(nu.punt ? nu.basis : nu.basis * 1.5, k.punt + 0.5);
-    uit.push({ duur: 0, kost: k.rustWeg, weg: true });
+    // Een valse rust is meestal een voorteken, en daar komt nog een noot achter. Een rust aan het eind blijft dus staan.
+    if (volgende && volgende.element.soort === 'noot') uit.push({ duur: 0, kost: k.rustWeg, weg: true });
     return uit;
   }
   erbij(nu.punt ? nu.basis : nu.basis * 1.5, k.punt);
@@ -77,7 +83,8 @@ function lezingen(deel, buren) {
     }
     if (nu.basis === 480) erbij(960 * maal, k.half);
   } else if (nu.basis === 960) {
-    erbij(480 * maal, k.half);
+    // Twee open koppen boven elkaar zijn zelden allebei een misgelezen zwarte kop.
+    erbij(480 * maal, k.half + (deel.elementen.length > 1 ? k.akkoord : 0));
     erbij(1920, k.half + 0.5);
   } else erbij(960, k.half);
   const los = !lezing.stok && lezing.soort !== 'heel' && deel.elementen.every((e) => !e.lezing.stok);
@@ -119,10 +126,13 @@ function zoek(delen, lengte, ruimte) {
   };
   const ruimteKost = (deel, duur) => (ruimte && deel.gat > 0 && duur
     ? INSTELLING.ruimte * Math.min(1.5, Math.abs(Math.log(deel.gat / (ruimte * plaatsVoor(duur))))) : 0);
+  // Is de maat te kort, dan is er meestal een rust of noot gemist. Een buurnoot langer maken verbergt dat, dus dat kost dan extra.
+  // Behalve bij één noot die met een punt de maat vult: daar is de punt gemist.
+  const tekort = som(delen) < lengte && !(delen.length === 1 && delen[0].duur * 1.5 === lengte);
   const eigen = delen.map((deel, i) => {
     const inGroep = Boolean(deel.element.balk);
     const buren = inGroep ? [delen[i - 1], delen[i + 1]].filter((b, plek) => b?.element.balk && deel.element.balk !== (plek ? 'eind' : 'begin')).map((b) => b.duur) : null;
-    return lezingen(deel, buren);
+    return lezingen(deel, buren, tekort, delen[i + 1]);
   });
   for (let i = 0; i < delen.length; i += 1) {
     for (const [tikken, rij] of stand[i]) {
@@ -138,10 +148,11 @@ function zoek(delen, lengte, ruimte) {
           const groep = delen.slice(i, i + lang);
           const duren = groep.map((deel) => deel.duur * factor);
           if (groep.some((deel, g) => deel.element.tuplet || !ontleed(duren[g]) || duren[g] > 360 || duren[g] < 60)) continue;
-          let kost = tot.kost + INSTELLING.groep;
+          const prijs = INSTELLING.groep + (tekort && factor === 2 ? INSTELLING.langer : 0);
+          let kost = tot.kost + prijs;
           let bij = tikken;
           groep.forEach((deel, g) => { kost += ruimteKost(deel, duren[g]) + plekKost(bij, duren[g]); bij += duren[g]; });
-          zet(i + lang, bij, { kost, extra: tot.extra + INSTELLING.groep, keuzes: [...tot.keuzes, ...duren.map((duur) => ({ duur, kost: 1 }))], wijzigingen: tot.wijzigingen + 1 });
+          zet(i + lang, bij, { kost, extra: tot.extra + prijs, keuzes: [...tot.keuzes, ...duren.map((duur) => ({ duur, kost: 1 }))], wijzigingen: tot.wijzigingen + 1 });
         }
       }
     }
@@ -172,6 +183,13 @@ function groepHerstellen(delen) {
   sluit();
 }
 
+// Twee volle maten achter elkaar: daar is de maatstreep gemist. Tekens weglaten zou een hele maat verbergen.
+function tweeMaten(delen, lengte) {
+  if (som(delen) !== 2 * lengte) return false;
+  let tikken = 0;
+  return delen.some((deel) => { tikken += deel.duur; return tikken === lengte; });
+}
+
 export function herstelMaatduur(partituur) {
   const kopie = structuredClone(partituur);
   const meldingen = [];
@@ -193,7 +211,7 @@ export function herstelMaatduur(partituur) {
     const perRegel = new Map();
     for (const m of gelezen) perRegel.set(regelVan(m.maat), [...(perRegel.get(regelVan(m.maat)) ?? []), m]);
     for (const m of gelezen) {
-      if (klopt(m)) continue;
+      if (klopt(m) || tweeMaten(m.delen, m.lengte)) continue;
       const { goed, alle: aantal } = perLengte.get(m.lengte);
       if (aantal >= 4 && goed / aantal < 0.5) continue;
       const opRegel = verhoudingen(perRegel.get(regelVan(m.maat)));
