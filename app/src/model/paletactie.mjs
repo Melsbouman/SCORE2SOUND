@@ -9,7 +9,7 @@
 import { maatLengte } from './duur.mjs';
 import { leesId, voegAanwijzingToe, voegHaakToe, zetAlter, verschuifHalvetoon } from './corrigeren.mjs';
 import { verschuifOctaaf, zetArticulatie, zetFermate, zetOverbinding } from './noten-bewerken.mjs';
-import { zetHerhaling } from './maten-bewerken.mjs';
+import { zetHerhaling, zetMaatsoort, totDeVolgendeWissel } from './maten-bewerken.mjs';
 import { zetTempo } from './tempo.mjs';
 
 const OP_EEN_NOOT = new Set(['voorteken', 'articulatie', 'fermate', 'overbinding', 'octaaf', 'halvetoon']);
@@ -33,7 +33,7 @@ export function voerPaletActieUit(partituur, actie, plek) {
   switch (actie.soort) {
     case 'sleutel': return zetSleutelVanaf(partituur, partij.id, van, waarde, plek.notenbalk ?? 1);
     case 'toonsoort': return zetToonsoortVanaf(partituur, partij.id, van, waarde.kwinten);
-    case 'maatsoort': return zetMaatsoortVanaf(partituur, van, waarde);
+    case 'maatsoort': return zetMaatsoort(partituur, van, waarde.teller, waarde.noemer, waarde.symbool);
     case 'tempo': {
       const nieuw = zetGetoond(zetTempo(partituur, van, waarde), van, actie.getoond ?? null);
       return actie.tekst ? inAllePartijen(nieuw, van, 0, 'tekst', actie.tekst) : nieuw;
@@ -129,13 +129,6 @@ function opNoten(partituur, actie, ids) {
 }
 
 // Vanaf de maat tot de volgende wissel (zoals een sleutel of maatsoort op papier werkt).
-function totDeVolgendeWissel(maten, van, veld) {
-  const oud = JSON.stringify(maten[van]?.[veld] ?? null);
-  let tot = van;
-  while (tot + 1 < maten.length && JSON.stringify(maten[tot + 1][veld] ?? null) === oud) tot += 1;
-  return tot;
-}
-
 // De sleutel op één notenbalk van de partij, tot de volgende sleutelwissel op die balk. Een maat zonder sleutels (zoals de
 // verborgen maten achter een ingevoegde meermaatsrust) onderbreekt de reeks niet en blijft zonder sleutels.
 function zetSleutelVanaf(partituur, partijId, van, { teken, lijn, octaafVerschuiving = 0 }, notenbalk) {
@@ -188,28 +181,6 @@ function zetToonsoortVanaf(partituur, partijId, van, kwinten) {
     const tot = totDeVolgendeWissel(partij.maten, van, 'toonsoort');
     for (let positie = van; positie <= tot; positie += 1) {
       partij.maten[positie].toonsoort = { kwinten: eigen, modus: partij.maten[positie].toonsoort?.modus ?? 'majeur' };
-    }
-  }
-  return kopie;
-}
-
-// De maatsoort tot de volgende wissel, in alle partijen. Noten blijven staan (de maatduurcontrole meldt wat niet past);
-// alleen een rust over de hele maat krijgt de nieuwe lengte.
-function zetMaatsoortVanaf(partituur, van, { teller, noemer, symbool }) {
-  if (!Number.isInteger(teller) || !Number.isInteger(noemer) || teller <= 0 || noemer <= 0) return partituur;
-  const kopie = structuredClone(partituur);
-  const maatsoort = { teller, noemer, ...(symbool ? { symbool } : {}) };
-  for (const partij of kopie.partijen) {
-    if (!partij.maten[van]) continue;
-    const tot = totDeVolgendeWissel(partij.maten, van, 'maatsoort');
-    for (let positie = van; positie <= tot; positie += 1) {
-      const maat = partij.maten[positie];
-      maat.maatsoort = { ...maatsoort };
-      const delen = maat.elementen.filter((element) => element.soort === 'noot' || element.soort === 'rust');
-      for (const stem of new Set(delen.map((element) => element.stem ?? 1))) {
-        const inStem = delen.filter((element) => (element.stem ?? 1) === stem);
-        if (inStem.length === 1 && inStem[0].soort === 'rust' && inStem[0].heleMaat) inStem[0].duur = maatLengte(maatsoort);
-      }
     }
   }
   return kopie;

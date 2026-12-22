@@ -1,5 +1,4 @@
 import { maatLengte } from './duur.mjs';
-import { herstelMaatduur } from './maatduur.mjs';
 
 function herindexeer(maten) {
   maten.forEach((maat, index) => {
@@ -179,26 +178,38 @@ export function zetSleutel(partituur, partijId, maatIndex, teken, lijn) {
   return kopie;
 }
 
-export function zetMaatsoort(partituur, maatIndex, teller, noemer) {
+// De maatsoort tot de volgende wissel, in alle partijen. Er verdwijnt nooit een noot: wat niet past blijft staan
+// (de maatduurcontrole meldt het, herverdelen.mjs kan het verdelen). Alleen een rust over de hele maat krijgt de nieuwe lengte.
+export function zetMaatsoort(partituur, maatIndex, teller, noemer, symbool) {
+  const kopie = structuredClone(partituur);
   if (!Number.isInteger(maatIndex) || maatIndex < 0
     || !Number.isInteger(teller) || teller <= 0
     || !Number.isInteger(noemer) || noemer <= 0
     || !Number.isInteger(teller * 1920 / noemer)) {
-    return structuredClone(partituur);
+    return kopie;
   }
-  let kopie = structuredClone(partituur);
-  const aangepast = [];
+  const maatsoort = { teller, noemer, ...(symbool ? { symbool } : {}) };
   for (const partij of kopie.partijen) {
-    for (const maat of partij.maten) {
-      if (maat.index < maatIndex) continue;
-      maat.maatsoort = { teller, noemer };
-      aangepast.push({ partijId: partij.id, maatIndex: maat.index });
+    if (!partij.maten[maatIndex]) continue;
+    const tot = totDeVolgendeWissel(partij.maten, maatIndex, 'maatsoort');
+    for (const maat of partij.maten.slice(maatIndex, tot + 1)) {
+      maat.maatsoort = { ...maatsoort };
+      const delen = maat.elementen.filter((element) => element.soort === 'noot' || element.soort === 'rust');
+      for (const stem of new Set(delen.map((element) => element.stem ?? 1))) {
+        const inStem = delen.filter((element) => (element.stem ?? 1) === stem);
+        if (inStem.length === 1 && inStem[0].soort === 'rust' && inStem[0].heleMaat) inStem[0].duur = maatLengte(maatsoort);
+      }
     }
   }
-  for (const plaats of aangepast) {
-    kopie = herstelMaatduur(kopie, plaats.partijId, plaats.maatIndex);
-  }
   return kopie;
+}
+
+// De laatste positie vanaf `van` waar dit veld van de maat nog hetzelfde is.
+export function totDeVolgendeWissel(maten, van, veld) {
+  const oud = JSON.stringify(maten[van]?.[veld] ?? null);
+  let tot = van;
+  while (tot + 1 < maten.length && JSON.stringify(maten[tot + 1][veld] ?? null) === oud) tot += 1;
+  return tot;
 }
 
 export function zetHerhaling(partituur, maatIndex, soort, aan) {
