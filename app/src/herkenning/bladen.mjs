@@ -247,7 +247,7 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
     yield { blad: nummer, ...draai(plaatsBeelden(pagina.maat, grijs), draaiing) };
   }
   if (!gegeven && ongelezen.has('JPXDecode')) {
-    throw fout('De scans in deze pdf zijn opgeslagen als JPEG 2000 (JPX). Dat kan de herkenning in de browser nog niet lezen.', 'jpx');
+    throw fout('De scans in deze pdf zijn opgeslagen als een bijzondere soort JPEG 2000 (JPX). Die kan de herkenning in de browser nog niet lezen.', 'jpx');
   }
   if (!gegeven && ongelezen.size) {
     throw fout('De scans in deze pdf zijn op een manier opgeslagen die de herkenning in de browser nog niet kan lezen.', 'onleesbaar');
