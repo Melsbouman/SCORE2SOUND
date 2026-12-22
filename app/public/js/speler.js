@@ -285,7 +285,7 @@ let doelMaat = null;
       gebeurtenis.preventDefault();
       const aantalMaten = app.stand.partituur.partijen[0].maten.length;
       if (!aantalMaten) return;
-      const huidige = speelMaat ?? doelMaat ?? 0;
+      const huidige = volgorde[speelMaat] ?? doelMaat ?? 0;
       zoekMaat(Math.min(aantalMaten - 1, Math.max(0, huidige + (gebeurtenis.key === 'ArrowRight' ? 1 : -1))));
     });
     midden.append(knoppen, voortgang);
@@ -357,6 +357,15 @@ let doelMaat = null;
   function zetSpeelpositie(maat) {
     if (!Number.isInteger(maat) || maat < 0 || maat >= maten().length) return;
     doelMaat = maat;
+    // Vergeet de maat waar het laatst klonk, anders telt Volgende maat na een pauze steeds vanaf daar.
+    speelMaat = null;
+    lopendeMaat = maat;
+    werkTempoTekstBij();
+    if (voortgangVulling) {
+      const percentage = (maat + 1) / maten().length * 100;
+      voortgangVulling.style.width = `${percentage}%`;
+      voortgangVulling.parentElement.setAttribute('aria-valuenow', String(percentage));
+    }
     const tijd = tijden[eersteKeer(maat)];
     if (geluid && geladen && tijd !== undefined) {
       geluid.seq.currentTime = tijd + voorintellerSeconden();
@@ -513,7 +522,7 @@ let doelMaat = null;
   volgende.addEventListener('click', () => {
     const aantalMaten = app.stand.partituur?.partijen[0]?.maten.length ?? 0;
     if (!aantalMaten) return;
-    const huidige = speelMaat ?? doelMaat ?? 0;
+    const huidige = volgorde[speelMaat] ?? doelMaat ?? 0;
     const volgende = Math.min(huidige + 1, aantalMaten - 1);
     doelMaat = volgende;
     app.meld('naar-maat', { maat: volgende });

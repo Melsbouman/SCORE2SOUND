@@ -35,6 +35,7 @@ export function start(app) {
         project: null,
       });
       status.textContent = 'Voorbeeld geopend.';
+      window.location.hash = '#bewerken';
     } catch (fout) {
       status.textContent = `Het voorbeeld kon niet worden geopend: ${fout.message}`;
     } finally {

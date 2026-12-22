@@ -258,7 +258,7 @@ export function start(app) {
         partituur,
         meldingen: controleerMaatduur(partituur),
       });
-      app.meld('bewaar-project', { naam: partituur.titel || 'Nieuw stuk' });
+      app.meld('bewaar-project', { naam: app.stand.project?.naam || partituur.titel || 'Nieuw stuk' });
       window.location.hash = '#bewerken';
     });
 
