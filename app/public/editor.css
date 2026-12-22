@@ -157,6 +157,8 @@ body.palet-sleept, body.palet-sleept * { cursor: grabbing !important; user-selec
   .palet-spook, .palet-spook--op, .palet-spook--weg { transition: none; }
 }
 .werkvlak { grid-template-areas: "lint" "paletten" "weergave" "inloggen" "upload" "voorbeeld" "hulp"; }
+body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
+#projecten { scroll-margin-top: 100vh; }
 @media (min-width: 900px) {
   body[data-scherm='editor'] .werkvlak { grid-template-columns: 260px minmax(0, 1fr); grid-template-areas: "lint lint" "paletten weergave" "inloggen inloggen" "upload upload" "voorbeeld voorbeeld" "hulp hulp"; column-gap: var(--ruimte-3); }
   #paletten { position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 64px); overflow-y: auto; }
@@ -276,7 +278,8 @@ body.palet-sleept, body.palet-sleept * { cursor: grabbing !important; user-selec
 @media (min-width: 900px) {
   #speler .speler__knoppen .knop { width: auto; height: auto; min-height: 0; aspect-ratio: auto; border-radius: 999px; padding: 8px 16px; white-space: nowrap; }
   #speler .speler__veld input[type="range"] { flex-basis: 100px; width: 100px; }
-  #speler .speler__veld input[type="number"], #speler .speler__veld input[type="text"] { width: 3.5em; }
+  /* 4.5em: drie cijfers passen naast de pijltjes van het getalveld. */
+  #speler .speler__veld input[type="number"], #speler .speler__veld input[type="text"] { width: 4.5em; }
   #speler { gap: 14px; font-size: 0.9rem; }
 }
 @media (min-width: 900px) and (max-width: 1600px) {
@@ -499,3 +502,9 @@ body.palet-sleept, body.palet-sleept * { cursor: grabbing !important; user-selec
 .tempo-acties { display:flex; gap:8px; margin-top:12px; }
 .tempo-acties .knop { padding:8px 16px; }
 .tempo-uitleg { margin-top:8px; color:#555; font-size:0.9rem; }
+
+/* De keuzelijsten voor maatsoort, sleutel en toonsoort tonen hun waarde; de vierkante knopmaat is daarvoor te smal. */
+.editor-knoppenbalk select.editor__knop { display: block; flex: 0 0 auto; width: auto; height: 38px; padding: 0 8px; }
+
+/* Meldingen van de speler staan op de donkere balk en zijn daarom licht. */
+#speler > .zacht { color: #b4c2ab; }

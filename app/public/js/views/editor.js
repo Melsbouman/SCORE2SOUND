@@ -83,6 +83,7 @@ export function start(app) {
   let gekopieerdeReeks = null;
   let statusBalk = null;
   let vorigePartituur = app.stand.partituur;
+  let vorigProjectId = app.stand.project?.id ?? null;
   let bezigMetGeschiedenis = false;
   let projectWerdNetNull = false;
   let invoermodus = false;
@@ -1058,9 +1059,14 @@ export function start(app) {
       && JSON.stringify(vorige.bron ?? null) !== JSON.stringify(partituur.bron ?? null);
     const projectReset = projectWerdNetNull;
     projectWerdNetNull = false;
-    if (bronGewijzigd || projectReset || !partituur) {
+    // app.zet heeft het project al gezet: een ander id betekent dat er een ander bewaard stuk is geopend.
+    // Zonder wissen zet ongedaan maken het vorige stuk onder dit project terug.
+    const projectId = app.stand.project?.id ?? null;
+    const anderProject = projectId !== null && projectId !== vorigProjectId;
+    vorigProjectId = projectId;
+    if (bronGewijzigd || anderProject || projectReset || !partituur) {
       wisGeschiedenis();
-      if (bronGewijzigd) {
+      if (bronGewijzigd || anderProject) {
         gekozen = null;
         gekozenIds = [];
         app.meld('kies-noot', { id: null });
@@ -1074,6 +1080,7 @@ export function start(app) {
     teken();
   });
   app.op('project', (project) => {
+    vorigProjectId = project?.id ?? null;
     if (project === null) {
       wisGeschiedenis();
       projectWerdNetNull = true;
@@ -1289,13 +1296,18 @@ export function start(app) {
       app.meld('kies-maat', aantalMaten > 1 ? { maat: 0, tot: aantalMaten - 1 } : { maat: 0 });
       return;
     }
-    if (gekozenIds.length === 0) return;
+    // Ongedaan maken werkt ook zonder gekozen noot, bijvoorbeeld na een maat invoegen of wissen.
+    if (partituur && (gebeurtenis.ctrlKey || gebeurtenis.metaKey) && ['z', 'y'].includes(toets.toLowerCase())) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      if (toets.toLowerCase() === 'y' || gebeurtenis.shiftKey) opnieuwMaken();
+      else ongedaanMaken();
+      return;
+    }
+    if (gekozenIds.length === 0 || gebeurtenis.ctrlKey || gebeurtenis.metaKey) return;
 
     let actie = null;
-    if (gebeurtenis.ctrlKey || gebeurtenis.metaKey) {
-      if (toets.toLowerCase() === 'z') actie = gebeurtenis.shiftKey ? opnieuwMaken : ongedaanMaken;
-      else if (toets.toLowerCase() === 'y') actie = opnieuwMaken;
-    } else if (toets === 'ArrowUp') {
+    if (toets === 'ArrowUp') {
       actie = () => pasAlle((partituur, id) => gebeurtenis.shiftKey ? verschuif(partituur, id, 7) : verschuifHalvetoon(partituur, id, 1));
     } else if (toets === 'ArrowDown') {
       actie = () => pasAlle((partituur, id) => gebeurtenis.shiftKey ? verschuif(partituur, id, -7) : verschuifHalvetoon(partituur, id, -1));
@@ -1371,8 +1383,8 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken"]],
-  ["Herhaling", ["herhaling begin", "herhaling eind"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen"]],
+  ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
 
@@ -1391,6 +1403,8 @@ const KNOP_LABEL = {
   "maten leegmaken": ["Leegmaken", "eraser"],
   "herhaling begin": ["Begin", "repeat"],
   "herhaling eind": ["Eind", "repeat"],
+  "maat invoegen": ["Invoegen", "plus"],
+  "hokje 1": ["Hokje 1"], "hokje 2": ["Hokje 2"],
   ongedaan: ["Ongedaan", "undo-2"],
   opnieuw: ["Opnieuw", "redo-2"],
   goedkeuren: ["Goedkeuren", "check-check"],
@@ -1489,7 +1503,10 @@ function groepeerEditorKnoppenbalk() {
   }
   if (!gebruikt.size) return;
   const overig = knoppen.filter((knop) => !gebruikt.has(knop));
-  balk.replaceChildren(fragment, ...overig);
+  // Keuzelijsten (maatsoort, sleutel, toonsoort) en meldregels zijn geen knoppen, maar horen er wel bij:
+  // zonder de meldregel ziet de gebruiker niet waarom een bewerking niet lukt.
+  const velden = [...balk.querySelectorAll('select, [role="status"]')];
+  balk.replaceChildren(fragment, ...overig, ...velden);
   balk.classList.add("editor-knoppenbalk");
   balk.dataset.gegroepeerd = "true";
 }

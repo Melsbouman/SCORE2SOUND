@@ -97,7 +97,7 @@ export function start(app) {
   // pdf, geen notenbalken gevonden, een onleesbaar bestand, of een browser zonder module-workers): dan probeert de server het.
   // Met 'server' in de browseropslag onder 'score2sound-herkenning' gaat het altijd via de server.
   const TERUGVAL = Symbol('terugval');
-  const NAAR_SERVER = new Set(['geen-beelden', 'geen-notenbalken', 'onleesbaar']);
+  const NAAR_SERVER = new Set(['geen-beelden', 'jpx', 'geen-notenbalken', 'onleesbaar']);
   function herkenInBrowser(bestand, taak, toonStatus, batch) {
     let voorkeur = null;
     try { voorkeur = localStorage.getItem('score2sound-herkenning'); } catch {}
