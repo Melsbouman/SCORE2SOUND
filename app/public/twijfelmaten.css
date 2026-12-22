@@ -1,0 +1,11 @@
+/* Maten om na te kijken (js/views/twijfelmaten.js). */
+.twijfel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 12px; border: 2px dashed var(--kleur-waarschuwing); border-radius: 8px; }
+.twijfel[hidden] { display: none; }
+.twijfel__tekst { flex: 1 1 14rem; margin: 0; }
+.twijfel .knop { min-height: 40px; }
+.bladmuziek .twijfel-markering { pointer-events: none; }
+.bladmuziek .twijfel-markering rect { fill: none; stroke: #8a5a00; stroke-width: 30; stroke-dasharray: 120 80; }
+.bladmuziek .twijfel-markering circle { fill: #8a5a00; stroke: none; }
+.bladmuziek .twijfel-markering text { fill: #ffffff; stroke: none; font: bold 270px sans-serif; text-anchor: middle; dominant-baseline: central; }
+.bladmuziek .twijfel-markering--huidig rect { stroke-width: 70; stroke-dasharray: none; }
+@media print { .twijfel, .bladmuziek .twijfel-markering { display: none; } }

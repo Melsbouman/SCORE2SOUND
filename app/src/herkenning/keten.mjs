@@ -5,6 +5,7 @@
 // het aantal maten boven een meermaatsrust, de cijfers boven groepen (triolen) en de hokjes (1. en 2. eind). Daarna de opbouw tot het model (opbouw.mjs)
 // en de herstelketen: herstelHerkenning, vulRustGaten, herstelTriolen, lege maten vullen, maatduur controleren, foute maten en
 // verdachte noten markeren.
+import { vingerafdruk } from '../model/vingerafdruk.mjs';
 import { zwartWit, papierDrempel, verkleinMet } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
@@ -93,6 +94,14 @@ function fout(tekst, code) {
   const uit = new Error(tekst);
   uit.code = code;
   return uit;
+}
+
+// De meldingen worden niet met het project bewaard; de maat onthoudt daarom zelf dat de scan er iets bij had.
+function markeerNakijken(partituur, meldingen) {
+  for (const melding of meldingen) {
+    const maat = partituur.partijen.find((p) => p.id === melding.partij)?.maten.find((m) => m.index === melding.maat);
+    if (maat) maat.nakijken = vingerafdruk(maat);
+  }
 }
 
 // De herkende bladzijden (uitkomsten van herkenPagina met `blad`, in volgorde) als partituur, met de herstelketen erachter.
