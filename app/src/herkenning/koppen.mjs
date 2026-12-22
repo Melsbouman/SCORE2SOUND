@@ -262,6 +262,15 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
               }
             }
           }
+          // Ook een zwarte kop die net niet past (korrelige druk) telt met een stok. Die moet hier recht zijn: de schuine staart
+          // onder het bolletje van een achtste rust is geen stok.
+          if (!beste.ja && zw && t.soort === 'zwart' && beste.v >= DREMPEL_MET_STOK) {
+            const links = x - t.ankerX;
+            const rechts = links + t.breedte - 1;
+            const half = Math.round(ia * 0.5);
+            const rechteStok = doorlopend(links, y + half, y + Math.round(ia * 2.5)) || doorlopend(rechts, y - half, y - Math.round(ia * 2.5));
+            if (rechteStok && heeftStok(links, y, t.breedte) && !streepNaast(midden, y)) { beste = { v: beste.v, ja: true }; metStok = true; }
+          }
           if (beste.ja && !(t.soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: metStok || !!t.gewoon });
         }
       }

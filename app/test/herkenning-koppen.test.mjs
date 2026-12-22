@@ -239,3 +239,30 @@ test('een halve "kop" aan de stok van een zwarte kop (het haakje van een vlag) t
   assert.deepEqual(soorten(blad(false)), ['zwart', 'half']);
   assert.deepEqual(soorten(blad(true)), ['zwart']);
 });
+
+// Een korrelige zwarte kop (grijs gedrukt, veel witte pikkels) komt net niet bij de drempel; met een rechte stok telt hij toch.
+// Een schuine lijn (de staart van een achtste rust onder zijn bolletje) is geen stok.
+test('een korrelige zwarte kop telt mee met een rechte stok, niet zonder stok of met een schuine', () => {
+  const blad = (helling) => bladMetKoppen([{ balk: 0, x: 200, stap: 5, soort: 'zwart' }], {
+    extra: ({ beeld, verwacht, lijnafstand }) => {
+      const y = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * lijnafstand);
+      const t = sjabloon('kop-zwart', lijnafstand);
+      for (let dy = -t.ankerY; dy < t.hoogte - t.ankerY; dy += 1) {
+        for (let x = 200; x < 200 + t.breedte; x += 1) {
+          const midden = Math.abs(dy) <= 2 && Math.abs(x - 200 - t.breedte / 2) <= 3;
+          if (!midden && (x * 7 + (y + dy) * 3) % 9 < 2) beeld.pixels[(y + dy) * beeld.breedte + x] = 255;
+        }
+      }
+      if (helling === null) return;
+      for (let d = 2; d <= 3.5 * lijnafstand; d += 1) {
+        const x = 200 + t.breedte - 2 - Math.round(helling * d);
+        beeld.pixels[(y - d) * beeld.breedte + x] = 0;
+        beeld.pixels[(y - d) * beeld.breedte + x + 1] = 0;
+      }
+    },
+  });
+  const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
+  assert.deepEqual(soorten(blad(0)), ['zwart']);
+  assert.deepEqual(soorten(blad(null)), []);
+  assert.deepEqual(soorten(blad(-0.3)), []);
+});
