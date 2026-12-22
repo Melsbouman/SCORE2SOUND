@@ -47,4 +47,3 @@ Focus sinds 8 nov: een werkende scanner met verbeteren in de editor (`plannen/20
 - Donkere modus. Luistertest klankbanken (VSCO 2 CE en de huidige).
 
 ## Werkwijze
-- Codex: gebruikslimiet bereikt tot dinsdag 10 nov 15:48; tot dan bouwt de Claude-uitvoerder (ook als reserve voor Codex-taken).

@@ -9,8 +9,8 @@
 #     [--controle "opdracht die moet slagen"] [--controle "..."] \
 #     [--criterium "extra criterium"] [--niet "wat niet mag"] [--bron "verwijzing"]
 #     [--maxregels N]   hogere diffgrens voor deze taak (standaard 600)
-#     [--voor codex|copilot|gemini|claude|hermes]   wie de taak bouwt (label agent-<naam>);
-#                  zonder --voor: codex. claude (Pro) voor lastige taken; hermes voor kleine achtergrondtaken, met --verwacht.
+#     [--voor claude|codex]   wie de taak doet; zonder --voor: claude (Claude 2, alle code).
+#                  codex alleen voor ontwerpen, met bestanden in taken-en-plannen/ontwerp/.
 #
 # Met --verwacht controleert het runner-script na afloop of de wijziging precies die regels toevoegt en
 # niets verwijdert. Dat maakt het nakijken van mechanische taken veel sneller.
@@ -73,7 +73,12 @@ TMP="$(mktemp)"
   echo "## Bron"; echo "$BRON"
 } > "$TMP"
 if [ -z "$SLA" ]; then bash "$(dirname "$0")/taak-check.sh" "$TMP" || { echo "Taak niet aangemaakt: los de FOUT hierboven op (of --sla-check-over)." >&2; rm -f "$TMP"; exit 3; }; fi
-case "${VOOR:-codex}" in codex|copilot|gemini|claude|hermes) ;; *) echo "--voor moet codex, copilot, gemini, claude of hermes zijn" >&2; rm -f "$TMP"; exit 2 ;; esac
-EXTRA=(--label "agent-${VOOR:-codex}")
+case "${VOOR:=claude}" in claude|codex) ;; *) echo "--voor moet claude of codex zijn" >&2; rm -f "$TMP"; exit 2 ;; esac
+if [ "$VOOR" = "codex" ]; then
+  for b in "${BESTANDEN[@]}"; do
+    case "$b" in taken-en-plannen/ontwerp/*) ;; *) echo "Codex ontwerpt alleen: $b staat niet in taken-en-plannen/ontwerp/. Gebruik --voor claude." >&2; rm -f "$TMP"; exit 2 ;; esac
+  done
+fi
+EXTRA=(--label "agent-$VOOR")
 "$GH" issue create -R "$R" --title "$TITEL" --body-file "$TMP" --label agent-ready "${EXTRA[@]}"
 rm -f "$TMP"

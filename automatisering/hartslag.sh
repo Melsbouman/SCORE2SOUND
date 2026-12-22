@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bewaakt de drie wachtrijen, start stilgevallen wachtrijen en meldt in één regel wat aandacht vraagt.
+# Bewaakt de wachtrijen van Claude 2 en Codex (ontwerp), start ze als ze stilliggen en meldt in één regel wat aandacht vraagt.
 set -u
 
 GH="${GH:-/c/Program Files/GitHub CLI/gh.exe}"
@@ -30,48 +30,25 @@ REST=${SAMENVATTING#* }
 BEZIG=${REST%% *}
 VAST=${REST#* }
 
-# Een rij die al lang "bezig" meldt maar niet meer draait (pc uit, venster gesloten): zet de taak terug en de status op standby.
-for UITVOERDER in codex copilot gemini claude hermes; do
-  SF="$STATUS/$UITVOERDER.json"
-  [ -f "$SF" ] || continue
-  OUD=$(SF="$SF" python -I -X utf8 -c '
-import json,os,time
-d=json.load(open(os.environ["SF"],encoding="utf-8"))
-print(int(d.get("status")=="bezig" and time.time()-d.get("start",time.time())>1800))' 2>/dev/null)
-  if [ "$OUD" = "1" ] && [ "$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='bash.exe'\" | ? CommandLine -match 'werkpakketten\.sh').Count" 2>/dev/null | tr -d '')" = "0" ]; then
-    for NR in $("$GH" issue list -R "$R" --state open --label "agent-$UITVOERDER" --label agent-bezig --json number --jq '.[].number'); do
-      "$GH" issue edit "$NR" -R "$R" --remove-label agent-bezig --add-label agent-ready >/dev/null 2>&1
-    done
-    SF="$SF" python -I -X utf8 -c '
-import json,os
-d=json.load(open(os.environ["SF"],encoding="utf-8")); d["status"]="standby"; d["fase"]="gereset door de hartslag"
-json.dump(d,open(os.environ["SF"],"w",encoding="utf-8"))'
-    echo "hersteld: $UITVOERDER stond vast zonder draaiende rij"
-    # taken opnieuw ophalen voor de volgende stap
-    "$GH" issue list -R "$R" --state open --limit 100 --json number,labels > "$WERK/issues.json" 2>/dev/null
+# Draait er op deze computer geen runner, dan is elke taak met agent-bezig blijven hangen (pc uit, venster gesloten):
+# zet hem terug, en start de wachtrijen als er werk is. Kan het niet worden vastgesteld, dan gebeurt er niets.
+RUNNERS=$(powershell.exe -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter \"Name='bash.exe'\" | ? CommandLine -match 'werkpakket(ten)?\.sh').Count" 2>/dev/null | tr -d '\r')
+if [ "$RUNNERS" = "0" ]; then
+  for NR in $("$GH" issue list -R "$R" --state open --label agent-bezig --json number --jq '.[].number'); do
+    "$GH" issue edit "$NR" -R "$R" --remove-label agent-bezig --add-label agent-ready >/dev/null 2>&1
+    rm -f "$STATUS/claude-$NR.json" "$STATUS/codex-$NR.json"
+    echo "hersteld: #$NR stond op bezig zonder draaiende runner"
+  done
+  WACHTEND=$("$GH" issue list -R "$R" --state open --limit 100 --json labels --jq '[.[] | select([.labels[].name] | (index("agent-ready") or index("agent-terug")))] | length' 2>/dev/null)
+  if [ "${WACHTEND:-0}" != "0" ]; then
+    nohup bash "$DIR/werkpakketten.sh" --alle > "$STATUS/wachtrijen.log" 2>&1 &
   fi
-done
+fi
 
-for UITVOERDER in codex copilot gemini claude hermes; do
-  TOESTAND=$(U="$UITVOERDER" ISSUES="$WERK/issues.json" STATUSBESTAND="$STATUS/$UITVOERDER.json" python -I -X utf8 -c '
-import json,os
-issues=json.load(open(os.environ["ISSUES"],encoding="utf-8"))
-u=os.environ["U"]
-def labels(issue): return {label["name"] for label in issue["labels"]}
-van=[i for i in issues if "agent-"+u in labels(i)]
-werk=any(labels(i) & {"agent-ready","agent-terug"} for i in van)
-bezig=any("agent-bezig" in labels(i) for i in van)
-status="standby"
-try:
-    status=json.load(open(os.environ["STATUSBESTAND"],encoding="utf-8")).get("status","")
-except (FileNotFoundError,json.JSONDecodeError,OSError):
-    pass
-print("start" if werk and not bezig and status=="standby" else "wacht")
-')
-  if [ "$TOESTAND" = "start" ]; then
-    LOG="$STATUS/$UITVOERDER.log"
-    AIFLOW_ALLEEN="$UITVOERDER" AIFLOW_KLOON="/c/Users/mels1/SCORE2SOUND-agent-$UITVOERDER" \
-      nohup bash "$DIR/werkpakketten.sh" > "$LOG" 2>&1 &
+for U in claude codex; do
+  if [ -s "$STATUS/$U.stop" ]; then
+    NAAM="Codex"; [ "$U" = "claude" ] && NAAM="Claude 2 (inloggen: automatisering/claude-inloggen.ps1)"
+    echo "ACTIE NODIG: $NAAM kan niet werken: $(head -n 1 "$STATUS/$U.stop")"
   fi
 done
 
