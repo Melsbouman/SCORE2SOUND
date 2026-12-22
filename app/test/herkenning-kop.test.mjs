@@ -306,3 +306,52 @@ test('balkkop: zonder gevonden sleutel worden de maatsoortwissels toch gelezen',
   assert.deepEqual(kop.wissels.map((w) => w.maatsoort), [{ teller: 6, noemer: 8 }]);
 });
 
+
+// Eén balk met een eigen inhoud: `teken(hulp)` stempelt erop; geeft de gelezen kop.
+function leesBalk(teken, strepen = []) {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const y = (stap) => Math.round(verwacht.balken[0].lijnen[0].a + (stap * ia) / 2);
+  const stempel = (naam, ax, ay, schaal = ia) => {
+    const t = sjabloon(naam, schaal);
+    for (let dy = 0; dy < t.hoogte; dy += 1) for (let dx = 0; dx < t.breedte; dx += 1) if (t.pixels[dy * t.breedte + dx]) zet(ax - t.ankerX + dx, ay - t.ankerY + dy);
+  };
+  teken({ zet, y, stempel });
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  return leesBalkkoppen(kaal, raster, schaal, { zw, strepen: [strepen] })[0];
+}
+
+test('balkkop: de maatsoort aan het begin mag bijna drie lijnafstanden na de sleutel staan', () => {
+  const kop = leesBalk(({ y, stempel }) => {
+    stempel('sleutel-g', 110, y(6));
+    stempel('cijfer-6', 218, y(2));
+    stempel('cijfer-8', 218, y(6));
+  });
+  assert.deepEqual(kop.maatsoort, { teller: 6, noemer: 8 });
+});
+
+test('balkkop: een maatsoort die op de plek van de sleutel staat, is geen C- of F-sleutel', () => {
+  const kop = leesBalk(({ y, stempel }) => {
+    stempel('cijfer-3', 110, y(2));
+    stempel('cijfer-4', 110, y(6));
+  });
+  assert.equal(kop.sleutel, null);
+  assert.deepEqual(kop.maatsoort, { teller: 3, noemer: 4 });
+});
+
+test('balkkop: een dikke streep over de balk is geen maatsoort', () => {
+  const kop = leesBalk(({ zet, y, stempel }) => {
+    stempel('sleutel-g', 110, y(6));
+    for (let yy = y(0); yy <= y(8); yy += 1) for (let x = 175; x < 196; x += 1) zet(x, yy);
+  });
+  assert.equal(kop.maatsoort, null);
+  assert.equal(kop.maatsoortOpties, undefined);
+});
+
+test('een wat lagere G-sleutel wordt nog herkend', () => {
+  const kop = leesBalk(({ y, stempel }) => { stempel('sleutel-g', 110, y(6), ia * 0.78); });
+  assert.equal(kop.sleutel?.soort, 'G');
+});
