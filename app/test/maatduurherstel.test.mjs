@@ -67,3 +67,33 @@ test('de ingevoerde partituur verandert niet', () => {
   herstelMaatduur(invoer);
   assert.deepEqual(invoer, voor);
 });
+
+const drie = (index, rij) => ({ ...maat(index, rij), maatsoort: { teller: 3, noemer: 4 } });
+const goedDrie = (i) => drie(i, [0, 130, 260].map((x) => ({ d: 480, x })));
+
+test('een te korte maat met een gemiste rust wordt niet gevuld door een buurnoot langer te maken', () => {
+  const fout = maat(3, [{ d: 480, x: 0 }, { d: 480, x: 100 }, { d: 480, x: 200 }]);
+  const uit = herstelMaatduur(partituur(goed(0), goed(1), goed(2), fout));
+  assert.deepEqual(duren(uit, 3), [480, 480, 480]);
+  assert.equal(uit.meldingen.length, 0);
+});
+
+test('een losse halve in 3/4 krijgt zijn gemiste punt', () => {
+  const uit = herstelMaatduur(partituur(goedDrie(0), goedDrie(1), goedDrie(2), drie(3, [{ d: 960, x: 0 }])));
+  assert.deepEqual(duren(uit, 3), [1440]);
+});
+
+test('twee volle maten achter elkaar blijven staan: daar is de maatstreep gemist', () => {
+  const fout = maat(3, [{ d: 1920, x: 0 }, { d: 1920, x: 200, stok: false }]);
+  const uit = herstelMaatduur(partituur(goed(0), goed(1), goed(2), fout));
+  assert.deepEqual(duren(uit, 3), [1920, 1920]);
+  assert.equal(uit.meldingen.length, 0);
+});
+
+test('een valse rust voor een noot gaat weg, een rust aan het eind blijft', () => {
+  const voor = maat(3, [{ d: 240, x: 0, rust: true }, { d: 1920, x: 20 }]);
+  assert.deepEqual(duren(herstelMaatduur(partituur(goed(0), goed(1), goed(2), voor)), 3), [1920]);
+  const eind = maat(3, [...[0, 100, 200, 300].map((x) => ({ d: 480, x })), { d: 480, x: 380, rust: true }]);
+  const uit = herstelMaatduur(partituur(goed(0), goed(1), goed(2), eind));
+  assert.ok(uit.partituur.partijen[0].maten[3].elementen.at(-1).soort === 'rust');
+});
