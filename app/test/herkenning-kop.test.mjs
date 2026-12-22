@@ -258,3 +258,51 @@ test('balkkop: een zwarte kop zonder stok na een mol is geen korte mol', () => {
   const [kop] = lees(beeld);
   assert.equal(kop.voortekening.aantal, -1);
 });
+
+// Een wissel "6/8 (3/4)": de haakjes erachter horen niet bij de cijfers. En een balk waarvan we de sleutel niet vinden, houdt
+// zijn maatsoortwissels.
+function leesWissel({ sleutel = true, haakjes = false }) {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const y = (stap) => Math.round(verwacht.balken[0].lijnen[0].a + (stap * ia) / 2);
+  const stempel = (naam, ax, ay) => {
+    const t = sjabloon(naam, ia);
+    for (let dy = 0; dy < t.hoogte; dy += 1) for (let dx = 0; dx < t.breedte; dx += 1) if (t.pixels[dy * t.breedte + dx]) zet(ax - t.ankerX + dx, ay - t.ankerY + dy);
+  };
+  // Een haakje: een boog over de hele balk; `kant` -1 voor "(", 1 voor ")".
+  const haakje = (x, kant) => {
+    for (let yy = y(0); yy <= y(8); yy += 1) {
+      const uit = Math.round(ia * 0.5 * (1 - ((yy - y(4)) / (2 * ia)) ** 2));
+      for (let dx = 0; dx < 4; dx += 1) zet(x + kant * uit + dx, yy);
+    }
+  };
+  if (sleutel) stempel('sleutel-g', 110, y(6));
+  for (let yy = y(0); yy <= y(8); yy += 1) { zet(500, yy); zet(501, yy); }
+  stempel('cijfer-6', 535, y(2));
+  stempel('cijfer-8', 535, y(6));
+  if (haakjes) {
+    haakje(586, -1);
+    stempel('cijfer-3', 595, y(2));
+    stempel('cijfer-4', 595, y(6));
+    haakje(636, 1);
+  }
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const strepen = [[{ links: 500, rechts: 501, soort: 'dubbel' }]];
+  return leesBalkkoppen(kaal, raster, schaal, { zw, strepen })[0];
+}
+
+test('balkkop: een maatsoort met een tweede tussen haakjes erachter wordt gelezen', () => {
+  const [wissel] = leesWissel({ haakjes: true }).wissels;
+  assert.deepEqual(wissel.maatsoort, { teller: 6, noemer: 8 });
+  assert.ok(wissel.rechts > 636, 'de wissel loopt tot voorbij het sluithaakje');
+});
+
+test('balkkop: zonder gevonden sleutel worden de maatsoortwissels toch gelezen', () => {
+  const kop = leesWissel({ sleutel: false });
+  assert.equal(kop.sleutel, null);
+  assert.deepEqual(kop.wissels.map((w) => w.maatsoort), [{ teller: 6, noemer: 8 }]);
+});
+
