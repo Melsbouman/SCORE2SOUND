@@ -548,8 +548,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         // boven elkaar). Lijken beide cijfers duidelijk (0,8), dan mag de groep iets meer op een kop lijken. (Op een scan van
         // 300 dpi scoren echte cijfers soms onder 0,8.)
         const duidelijk = teller.opties[0]?.score >= 0.8 && noemer.opties[0]?.score >= 0.8;
-        // Midden in de regel alleen als beide cijfers duidelijk lijken.
-        if ((!streng || duidelijk) && teller.opties.length && noemer.opties.length && !kopIn(g, gb, go, duidelijk && !streng ? 0.8 : 0.75)) {
+        if (!streng && teller.opties.length && noemer.opties.length && !kopIn(g, gb, go, duidelijk ? 0.8 : 0.75)) {
           return { maatsoort: null, opties: combinaties(), rechts: haakje?.rechts ?? g.rechts };
         }
       } else if (groep.length <= 5 && breed >= 1.1 && breed <= 2.2 && Math.abs((gb + go) / 2 - 4) <= 0.8 && go - gb >= 3 && go - gb <= 7) {
