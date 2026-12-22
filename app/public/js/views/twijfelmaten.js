@@ -52,9 +52,18 @@ export function start(app) {
     const past = innerHeight - boven - onder - balk.offsetHeight >= 150;
     balk.style.position = past ? '' : 'static';
     balk.style.top = `${boven}px`;
-    return past ? boven + balk.offsetHeight : boven;
+    const vast = past ? boven + balk.offsetHeight : boven;
+    // Ook elke andere sprong (scrollIntoView van de weergave, toetsenbordfocus) blijft onder het vaste lint.
+    const wortel = document.documentElement.style;
+    wortel.scrollPaddingTop = vast && vast < innerHeight / 2 ? `${vast}px` : '';
+    wortel.scrollPaddingBottom = onder ? `${onder}px` : '';
+    return vast;
   }
-  if (lint && typeof ResizeObserver === 'function') new ResizeObserver(zetVast).observe(lint);
+  if (lint && typeof ResizeObserver === 'function') {
+    const kijker = new ResizeObserver(zetVast);
+    kijker.observe(lint);
+    kijker.observe(balk);
+  }
   addEventListener('resize', zetVast);
 
   function werkBij() {
