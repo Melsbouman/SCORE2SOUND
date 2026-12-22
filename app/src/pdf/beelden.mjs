@@ -1,9 +1,11 @@
 // Haalt de beelden uit een gescande pdf-pagina, als invoer voor de eigen herkenning. Draait in de browser en in Node.
 // Per beeld (in de volgorde van de Do's in de inhoudsstroom): naam, afmetingen, soort, de matrix op de pagina en de gegevens.
 // Soorten: 'grijs' (pixels: Uint8Array, 0 = zwart, 255 = wit), 'jpeg' (bytes: de ruwe JPEG) en 'onbekend' (filter dat we niet lezen).
-import { filtersVan, woordenboekBij } from './lezer.mjs';
+// Ook beelden in een formulier (Form XObject, bij sommige scanners de hele bladzijde) tellen mee.
+import { filtersVan, getallenReeks, woordenboekBij } from './lezer.mjs';
 import { tokens } from './tekens.mjs';
 import { decodeerG4 } from './ccitt.mjs';
+import { decodeerJbig2 } from './jbig2.mjs';
 
 const vermenigvuldig = (a, b) => [
   a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3],
@@ -48,7 +50,27 @@ function ongedaanVoorspeller(data, kleuren, bits, kolommen) {
   return uit;
 }
 
-async function leesBeeld(pdf, nummer, naam, matrix) {
+// Een beeld van 1 bit of grijs afmaken: /Decode [1 0] keert de tinten om, en een masker (/ImageMask) schildert de plekken met
+// waarde 0 in de vulkleur van dat moment; de rest blijft doorzichtig (wit).
+function afwerken(woordenboek, pixels, vulkleur) {
+  if (/\/Decode\s*\[\s*1(\.0*)?\s+0/.test(woordenboek)) for (let i = 0; i < pixels.length; i += 1) pixels[i] = 255 - pixels[i];
+  if (/\/ImageMask\s+true/.test(woordenboek)) for (let i = 0; i < pixels.length; i += 1) pixels[i] = pixels[i] < 128 ? vulkleur : 255;
+  return pixels;
+}
+
+async function leesJbig2(pdf, woordenboek, parms, data, breedte, hoogte) {
+  const globals = `${parms} ${woordenboek}`.match(/\/JBIG2Globals\s+(\d+)\s+\d+\s+R/);
+  const beeld = decodeerJbig2(data, globals ? await pdf.stroom(Number(globals[1])) : null);
+  const pixels = new Uint8Array(breedte * hoogte).fill(255);
+  for (let y = 0; y < hoogte && y < beeld.hoogte; y += 1) {
+    for (let x = 0; x < breedte && x < beeld.breedte; x += 1) {
+      if (beeld.pixels[y * beeld.breedte + x]) pixels[y * breedte + x] = 0;
+    }
+  }
+  return pixels;
+}
+
+async function leesBeeld(pdf, nummer, naam, matrix, vulkleur) {
   const object = pdf.objecten.get(nummer);
   const woordenboek = object.woordenboek;
   const breedte = getalIn(woordenboek, 'Width', 0);
@@ -81,20 +103,25 @@ async function leesBeeld(pdf, nummer, naam, matrix) {
           pixels[y * breedte + x] = zwart === zwartIs1 ? 255 : 0;
         }
       }
-      return { ...uit, soort: 'grijs', pixels };
+      return { ...uit, soort: 'grijs', pixels: afwerken(woordenboek, pixels, vulkleur) };
+    }
+    if (rest.length === 1 && rest[0] === 'JBIG2Decode') {
+      const pixels = await leesJbig2(pdf, woordenboek, parms, data, breedte, hoogte);
+      return { ...uit, soort: 'grijs', pixels: afwerken(woordenboek, pixels, vulkleur) };
     }
     if (rest.length > 0) return uit;
 
     const ruimte = woordenboek.match(/\/ColorSpace\s*\/(\w+)/)?.[1];
     const bits = getalIn(woordenboek, 'BitsPerComponent', 8);
     const kleuren = ruimte === 'DeviceRGB' ? 3 : 1;
-    if (bits !== 1 && !(bits === 8 && (ruimte === 'DeviceGray' || ruimte === 'DeviceRGB'))) return uit;
+    const masker = /\/ImageMask\s+true/.test(woordenboek);
+    if (!masker && bits !== 1 && !(bits === 8 && (ruimte === 'DeviceGray' || ruimte === 'DeviceRGB'))) return uit;
     const voorspeller = getalIn(parms, 'Predictor', 1);
     if (voorspeller >= 10) {
       data = ongedaanVoorspeller(data, getalIn(parms, 'Colors', 1), getalIn(parms, 'BitsPerComponent', 8), getalIn(parms, 'Columns', 1));
     }
     const pixels = new Uint8Array(breedte * hoogte);
-    if (bits === 1) {
+    if (bits === 1 || masker) {
       const rij = Math.ceil(breedte / 8);
       for (let y = 0; y < hoogte; y += 1) {
         for (let x = 0; x < breedte; x += 1) {
@@ -108,35 +135,63 @@ async function leesBeeld(pdf, nummer, naam, matrix) {
         pixels[i] = Math.round(0.299 * (data[3 * i] ?? 0) + 0.587 * (data[3 * i + 1] ?? 0) + 0.114 * (data[3 * i + 2] ?? 0));
       }
     }
-    return { ...uit, soort: 'grijs', pixels };
+    return { ...uit, soort: 'grijs', pixels: afwerken(woordenboek, pixels, vulkleur) };
   } catch {
     return uit;
+  }
+}
+
+// De vulkleur (grijs, 0 = zwart) na een kleuroperator; bij een kleur die we niet kennen gaan we uit van zwart.
+function vulkleurNa(operator, g) {
+  const grijs = (w) => Math.max(0, Math.min(255, Math.round(255 * w)));
+  if (operator === 'g' && g.length >= 1) return grijs(g.at(-1));
+  if (operator === 'rg' && g.length >= 3) return grijs(0.299 * g.at(-3) + 0.587 * g.at(-2) + 0.114 * g.at(-1));
+  if (operator === 'k' && g.length >= 4) return grijs((1 - g.at(-1)) * (1 - (0.299 * g.at(-4) + 0.587 * g.at(-3) + 0.114 * g.at(-2))));
+  return 0;
+}
+
+// De XObjecten van een /Resources-woordenboek: naam naar objectnummer.
+function xobjectenIn(bronnen, objecten) {
+  const xobjecten = woordenboekBij(bronnen, 'XObject', objecten) ?? '';
+  return new Map([...xobjecten.matchAll(/\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g)].map(([, naam, nummer]) => [naam, Number(nummer)]));
+}
+
+// Loopt een inhoudsstroom door en zet de getekende beelden in uit; een formulier heeft zijn eigen matrix, bronnen en inhoud.
+async function tekenInhoud(pdf, data, bronnen, begin, vul, uit, open) {
+  const namen = xobjectenIn(bronnen, pdf.objecten);
+  const stapel = [];
+  let ctm = begin;
+  let vulkleur = vul;
+  let operanden = [];
+  for (const token of tokens(data)) {
+    if (token.soort !== 'operator') { operanden.push(token); continue; }
+    const g = operanden.map((o) => o?.waarde);
+    if (token.waarde === 'q') stapel.push([ctm, vulkleur]);
+    else if (token.waarde === 'Q') [ctm, vulkleur] = stapel.pop() ?? [begin, vul];
+    else if (token.waarde === 'cm') { if (g.length >= 6) ctm = vermenigvuldig(g.slice(-6), ctm); }
+    else if (['g', 'rg', 'k', 'cs', 'sc', 'scn'].includes(token.waarde)) vulkleur = vulkleurNa(token.waarde, g);
+    else if (token.waarde === 'Do') {
+      const naam = operanden.at(-1)?.soort === 'naam' ? operanden.at(-1).waarde : null;
+      const nummer = naam != null ? namen.get(naam) : undefined;
+      const woordenboek = pdf.objecten.get(nummer)?.woordenboek ?? '';
+      if (/\/Subtype\s*\/Image/.test(woordenboek)) uit.push(await leesBeeld(pdf, nummer, naam, [...ctm], vulkleur));
+      else if (/\/Subtype\s*\/Form/.test(woordenboek) && !open.has(nummer) && open.size < 8) {
+        const eigen = getallenReeks(woordenboek, 'Matrix', pdf.objecten);
+        const matrix = eigen.length === 6 ? vermenigvuldig(eigen, ctm) : ctm;
+        open.add(nummer);
+        await tekenInhoud(pdf, await pdf.stroom(nummer), woordenboekBij(woordenboek, 'Resources', pdf.objecten) ?? bronnen,
+          matrix, vulkleur, uit, open);
+        open.delete(nummer);
+      }
+    }
+    operanden = [];
   }
 }
 
 // De beelden van een pagina, in de volgorde waarin de inhoudsstroom ze tekent.
 export async function beeldenOpPagina(pdf, pagina) {
   const bronnen = woordenboekBij(pagina.woordenboek, 'Resources', pdf.objecten) ?? '';
-  const xobjecten = woordenboekBij(bronnen, 'XObject', pdf.objecten) ?? '';
-  const beeldNummers = new Map();
-  for (const [, naam, nummer] of xobjecten.matchAll(/\/([^\s/<>[\]()]+)\s+(\d+)\s+\d+\s+R/g)) {
-    if (/\/Subtype\s*\/Image/.test(pdf.objecten.get(Number(nummer))?.woordenboek ?? '')) beeldNummers.set(naam, Number(nummer));
-  }
   const uit = [];
-  const stapel = [];
-  let ctm = EENHEID;
-  let operanden = [];
-  for (const token of tokens(await pdf.inhoud(pagina))) {
-    if (token.soort !== 'operator') { operanden.push(token); continue; }
-    const g = operanden.map((o) => o?.waarde);
-    if (token.waarde === 'q') stapel.push(ctm);
-    else if (token.waarde === 'Q') ctm = stapel.pop() ?? EENHEID;
-    else if (token.waarde === 'cm') { if (g.length >= 6) ctm = vermenigvuldig(g.slice(-6), ctm); }
-    else if (token.waarde === 'Do') {
-      const naam = operanden.at(-1)?.soort === 'naam' ? operanden.at(-1).waarde : null;
-      if (naam != null && beeldNummers.has(naam)) uit.push(await leesBeeld(pdf, beeldNummers.get(naam), naam, [...ctm]));
-    }
-    operanden = [];
-  }
+  await tekenInhoud(pdf, await pdf.inhoud(pagina), bronnen, EENHEID, 0, uit, new Set());
   return uit;
 }
