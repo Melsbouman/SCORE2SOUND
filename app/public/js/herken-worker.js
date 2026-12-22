@@ -3,7 +3,7 @@
 // of { soort: 'fout', tekst, code }. De bladzijden gaan één voor één: lezen, herkennen, en dan pas de volgende (zo staat er
 // niet een hele pdf aan beelden tegelijk in het geheugen).
 import { bladenStroom, MAX_BREEDTE } from '/src/herkenning/bladen.mjs';
-import { herkenPagina, bouwUitPaginas } from '/src/herkenning/keten.mjs';
+import { maakHerkenner, bouwUitPaginas } from '/src/herkenning/keten.mjs';
 import { naarGrijs } from '/src/herkenning/beeld.mjs';
 
 // Een JPEG of PNG naar grijs, met de beeldontcijferaar van de browser. Te grote beelden meteen verkleind (een canvas mag op een
@@ -35,8 +35,7 @@ const meld = (procent, tekst) => postMessage({ soort: 'voortgang', procent: Math
 self.addEventListener('message', async ({ data }) => {
   try {
     meld(2, 'De bladzijden worden gelezen…');
-    const paginas = [];
-    const overgeslagen = [];
+    const { paginas, overgeslagen, herken } = maakHerkenner();
     let aantal = 1;
     const stroom = bladenStroom(new Uint8Array(data.bytes), {
       bladen: data.bladen,
@@ -48,11 +47,7 @@ self.addEventListener('message', async ({ data }) => {
       overslaan: (blad, reden) => overgeslagen.push({ blad, reden }),
     });
     for await (const blad of stroom) {
-      try {
-        paginas.push({ ...herkenPagina(blad), blad: blad.blad });
-      } catch {
-        overgeslagen.push({ blad: blad.blad, reden: 'fout' });
-      }
+      herken(blad, blad.blad);
     }
     meld(92, aantal > 1 ? 'De partituur wordt opgebouwd en nagekeken…' : 'De partituur wordt nagekeken…');
     const titel = String(data.naam ?? '').replace(/\.[^.]+$/, '');

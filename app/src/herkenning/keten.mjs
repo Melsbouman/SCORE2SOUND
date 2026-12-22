@@ -99,7 +99,8 @@ function fout(tekst, code) {
 // opties: { titel, overgeslagen: [{ blad, reden }] } (bladzijden die al eerder wegvielen). Geeft { partituur, meldingen,
 // bladenZonderBalken }. Zijn er nergens notenbalken, dan een fout met code 'geen-notenbalken'.
 export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) {
-  const bladenZonderBalken = paginas.filter((pagina) => !pagina.raster?.balken?.length).map((pagina) => pagina.blad);
+  // (In meldingen de bladzijde uit het bestand, niet het doorgenummerde blad.)
+  const bladenZonderBalken = paginas.filter((pagina) => !pagina.raster?.balken?.length).map((pagina) => pagina.herkomst?.pagina ?? pagina.blad);
   const metBalken = paginas.filter((pagina) => pagina.raster?.balken?.length);
   if (!metBalken.length) throw fout('Op deze bladzijden zijn geen notenbalken gevonden.', 'geen-notenbalken');
   let partituur = bouwPartituur(metBalken, { titel });
@@ -123,15 +124,14 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   return { partituur, meldingen, bladenZonderBalken };
 }
 
-// Grijze bladzijden (in volgorde, met `blad`) herkennen en als partituur opbouwen. Een bladzijde waar de herkenning op vastloopt,
-// wordt overgeslagen. opties: { titel, voortgang({ fase: 'blad' | 'opbouw', blad, van }) }.
-export function herkenPartituur(grijzen, { titel = '', voortgang = () => {} } = {}) {
+// Bladzijde voor bladzijde herkennen, voor Node en de browser: een blad rechtop zetten, zo nodig in tweeën, en herkennen.
+// Gaat een blad in tweeën, dan schuiven de bladnummers daarna (`blad`, ook in `vak.blad` en `plek.blad`) een op; `herkomst.pagina`
+// blijft de bladzijde uit het bestand. Een deel waar de herkenning op vastloopt, komt in `overgeslagen`.
+export function maakHerkenner() {
   const paginas = [];
   const overgeslagen = [];
   let opschuiving = 0;
-  grijzen.forEach((grijs, i) => {
-    const pagina = grijs.blad ?? i + 1;
-    voortgang({ fase: 'blad', blad: i + 1, van: grijzen.length });
+  const herken = (grijs, pagina) => {
     let delen;
     try {
       delen = zetRechtop(grijs);
@@ -144,10 +144,21 @@ export function herkenPartituur(grijzen, { titel = '', voortgang = () => {} } = 
       try {
         paginas.push({ ...herkenPagina(deel), blad, herkomst });
       } catch {
-        overgeslagen.push({ blad, reden: 'fout' });
+        overgeslagen.push({ blad: pagina, reden: 'fout' });
       }
     });
     opschuiving += delen.length - 1;
+  };
+  return { paginas, overgeslagen, herken };
+}
+
+// Grijze bladzijden (in volgorde, met `blad`) herkennen en als partituur opbouwen. Een bladzijde waar de herkenning op vastloopt,
+// wordt overgeslagen. opties: { titel, voortgang({ fase: 'blad' | 'opbouw', blad, van }) }.
+export function herkenPartituur(grijzen, { titel = '', voortgang = () => {} } = {}) {
+  const { paginas, overgeslagen, herken } = maakHerkenner();
+  grijzen.forEach((grijs, i) => {
+    voortgang({ fase: 'blad', blad: i + 1, van: grijzen.length });
+    herken(grijs, grijs.blad ?? i + 1);
   });
   voortgang({ fase: 'opbouw', blad: grijzen.length, van: grijzen.length });
   return bouwUitPaginas(paginas, { titel, overgeslagen });

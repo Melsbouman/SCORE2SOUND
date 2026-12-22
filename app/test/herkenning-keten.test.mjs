@@ -308,3 +308,18 @@ test('keten: een toonsoortwissel midden in de regel geldt vanaf de maat erna; ee
   assert.deepEqual(toon(maten[4]), ['F', 'B']);
   assert.deepEqual(maten.flatMap((m) => m.elementen).filter((e) => e.soort === 'rust'), [], 'en geen rusten');
 });
+
+test('keten: meldingen noemen de bladzijde uit het bestand, ook als een eerdere bladzijde in tweeën ging', () => {
+  const { beeld } = maakBlad({ balken: 2 });
+  const breedte = beeld.breedte * 2 + 40;
+  const samen = { breedte, hoogte: beeld.hoogte, pixels: new Uint8Array(breedte * beeld.hoogte).fill(255) };
+  for (let y = 0; y < beeld.hoogte; y += 1) {
+    const rij = beeld.pixels.subarray(y * beeld.breedte, (y + 1) * beeld.breedte);
+    samen.pixels.set(rij, y * breedte);
+    samen.pixels.set(rij, y * breedte + beeld.breedte + 40);
+  }
+  const leeg = { breedte: 400, hoogte: 300, pixels: new Uint8Array(400 * 300).fill(255) };
+  const { meldingen, bladenZonderBalken } = herkenPartituur([draai(samen, 270), leeg]);
+  assert.deepEqual(bladenZonderBalken, [2]);
+  assert.ok(meldingen.some((m) => m.tekst === 'Op pagina 2 zijn geen notenbalken gevonden.'));
+});
