@@ -133,7 +133,8 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     const s = strookRond(x, y);
     if (!s || s.onder - s.boven + 1 < minDik) return false;
     const midden = s.onder - s.boven + 1 <= ia * 0.8 ? Math.round((s.boven + s.onder) / 2) : y;
-    const ver = Math.round(ia * 2.4);
+    // Twee koppen naast elkaar (seconde, divisi) zijn samen zo'n 2,6 lijnafstanden: de grens ligt daarboven.
+    const ver = Math.round(ia * 3);
     return loopt(x, midden, -1, ver) + loopt(x, midden, 1, ver) >= ver;
   };
 
