@@ -18,6 +18,33 @@ import { zoekAchtsten } from './rusten.mjs';
 const SOORTEN = ['kruis', 'mol', 'herstel'];
 const RUSTEN = ['rust-kwart', 'rust-8', 'rust-16'];
 
+// Kruis of herstel zien we aan de twee stokken: bij een herstel begint de rechter lager en loopt hij verder door, bij een
+// kruis staat hij juist wat hoger. null als er geen twee stokken te zien zijn.
+function kruisOfHerstel(isZwart, kader) {
+  const h = kader.onder - kader.boven + 1;
+  const stokken = [];
+  let vorige = -2;
+  for (let x = kader.links; x <= kader.rechts; x += 1) {
+    // De langste zwarte reeks in deze kolom.
+    let beste = null;
+    for (let y = kader.boven, begin = null; y <= kader.onder + 1; y += 1) {
+      if (y <= kader.onder && isZwart(x, y)) begin ??= y;
+      else if (begin !== null) {
+        if (!beste || y - begin > beste.lang) beste = { boven: begin, onder: y - 1, lang: y - begin };
+        begin = null;
+      }
+    }
+    if (!beste || beste.lang < h * 0.55) continue;
+    // Kolommen naast elkaar horen bij dezelfde stok; de langste telt.
+    if (x !== vorige + 1) stokken.push(beste);
+    else if (beste.lang > stokken.at(-1).lang) stokken[stokken.length - 1] = beste;
+    vorige = x;
+  }
+  if (stokken.length !== 2) return null;
+  const [l, r] = stokken;
+  return (r.boven - l.boven + r.onder - l.onder) / 2 > h * 0.08 ? 'herstel' : 'kruis';
+}
+
 // `gevonden` is de uitkomst van vindVormen op `kaal` ({ labels, vormen }), als die er al is.
 export function zoekVoortekens(kaal, raster, schaal, { koppen = [], rusten = [], balkkoppen = null, gevonden = null } = {}) {
   const ia = schaal.lijnafstand;
@@ -81,6 +108,21 @@ export function zoekVoortekens(kaal, raster, schaal, { koppen = [], rusten = [],
       if (groep.length > 1 && past(kaderVan(groep))) mogelijk.push(groep);
       for (const v of groep) if (past(v)) mogelijk.push([v]);
     }
+    // Lag de buik van een mol (of een dwarsstreep) op een lijn, dan blijven er twee losse stukken met wit ertussen over: een
+    // dunne, hoge stok met rechts ervan de rest. Ook die nemen we samen.
+    for (const stok of stukken) {
+      if (stok.rechts - stok.links + 1 > ia * 0.4 || stok.onder - stok.boven + 1 < ia * 1.5) continue;
+      for (const q of stukken) {
+        const wit = q.links - stok.rechts - 1;
+        if (wit <= 0 || wit > ia * 0.7 || q.rechts - q.links + 1 > ia) continue;
+        // De buik van een mol valt binnen de stok; de twee stokken van een kruis of herstel staan wat verschoven.
+        const binnen = q.boven >= stok.boven - raak && q.onder <= stok.onder + raak;
+        const tweeStokken = q.rechts - q.links + 1 <= ia * 0.4 && q.onder - q.boven + 1 >= ia * 1.5
+          && Math.abs(q.boven - stok.boven) <= ia * 0.8 && Math.abs(q.onder - stok.onder) <= ia * 0.8;
+        if (!binnen && !tweeStokken) continue;
+        if (past(kaderVan([stok, q]))) mogelijk.push([stok, q]);
+      }
+    }
 
     const kandidaten = [];
     for (const deel of mogelijk) {
@@ -104,7 +146,8 @@ export function zoekVoortekens(kaal, raster, schaal, { koppen = [], rusten = [],
         if (!beste || afstand < beste.afstand) beste = { k, afstand };
       }
       if (!beste) continue;
-      kandidaten.push({ kop: beste.k, soort: best.t.naam, score: best.score, afstand: beste.afstand, ids, ...v });
+      const soort = best.t.naam === 'mol' ? 'mol' : kruisOfHerstel(isZwart, v) ?? best.t.naam;
+      kandidaten.push({ kop: beste.k, soort, score: best.score, afstand: beste.afstand, ids, ...v });
     }
     // Kandidaten die stukken delen (een groep en een stuk eruit): de best passende blijft.
     kandidaten.sort((p, q) => q.score - p.score);
