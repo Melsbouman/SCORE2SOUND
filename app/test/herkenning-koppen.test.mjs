@@ -286,3 +286,20 @@ test('een halve "kop" met een schuine staart eronder (het bolletje van een achts
   assert.deepEqual(soorten(blad(false)), ['half']);
   assert.deepEqual(soorten(blad(true)), []);
 });
+
+// Onder de balk hoort een hulplijn aan beide kanten uit te steken. Bij de tweede p van pp steekt er alleen links iets uit (de
+// eerste p); een zwarte kop blijft met een scheve of korte hulplijn wel tellen.
+test('een open kop met een streep aan maar een kant onder de balk telt niet', () => {
+  const blad = (soort, rechts) => bladMetKoppen([], {
+    extra: ({ beeld, verwacht, stempel, lijnafstand }) => {
+      const y = Math.round(verwacht.balken[0].lijnen[0].a + 5 * lijnafstand);
+      stempel(`kop-${soort}`, 300, y);
+      const breed = sjabloon(`kop-${soort}`, lijnafstand).breedte;
+      for (let x = 286; x <= 300 + breed + rechts; x += 1) { beeld.pixels[y * beeld.breedte + x] = 0; beeld.pixels[(y + 1) * beeld.breedte + x] = 0; }
+    },
+  });
+  const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
+  assert.deepEqual(soorten(blad('half', 8)), ['half']);
+  assert.deepEqual(soorten(blad('half', -3)), []);
+  assert.deepEqual(soorten(blad('zwart', -3)), ['zwart']);
+});
