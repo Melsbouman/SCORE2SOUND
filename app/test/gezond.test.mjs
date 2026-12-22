@@ -65,3 +65,10 @@ test('gezondheidsadres werkt met accounts en andere API-paden blijven beveiligd'
   const projecten = await vraag(poort, '/api/projecten');
   assert.equal(projecten.status, 401);
 });
+
+test('zonder accounts bestaat de account-API niet, met accounts vraagt hij om inloggen', async (t) => {
+  const zonder = await vraag(await startServer(t, false), '/api/account');
+  assert.equal(zonder.status, 404);
+  const met = await vraag(await startServer(t, true), '/api/account');
+  assert.equal(met.status, 401);
+});
