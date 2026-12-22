@@ -230,12 +230,16 @@ export function maakServer() {
       }
       const route = API.find(([p]) => url.pathname === p || url.pathname.startsWith(`${p}/`));
       if (route) {
+        // Zonder accounts bestaat er geen inlog: 404 laat de browser de app gewoon tonen.
+        if (route[0] === '/api/account' && process.env.SCORE2SOUND_ACCOUNTS !== 'aan') {
+          return await stuur(antwoord, 404, { fout: 'Accounts staan uit.' }, undefined, {}, verzoek.headers['accept-encoding']);
+        }
         let gebruiker;
         if (process.env.SCORE2SOUND_ACCOUNTS === 'aan') {
           if (['POST', 'PUT', 'DELETE'].includes(verzoek.method) && !geldigeOrigin(verzoek)) {
             return await stuur(antwoord, 403, { fout: 'Deze aanvraag is niet toegestaan.' }, undefined, {}, verzoek.headers['accept-encoding']);
           }
-if (route[0] !== '/api/account' && route[0] !== '/api/proef') {
+          if (route[0] !== '/api/account' && route[0] !== '/api/proef') {
             const { gebruikerVan } = await import(pathToFileURL(join(HIER, './src/server/inloggen.mjs')).href);
             gebruiker = await gebruikerVan(cookieToken(verzoek));
             if (!gebruiker) return await stuur(antwoord, 401, { fout: 'Log eerst in.' }, undefined, {}, verzoek.headers['accept-encoding']);

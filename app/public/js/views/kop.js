@@ -34,8 +34,9 @@ const SCHERMEN = [
 ];
 
 // De vlakken van de hoofdinhoud die bij een scherm zichtbaar zijn.
-export function vlakkenVoor(scherm) {
-  return VLAKKEN[scherm] ?? [];
+// Zolang er ingelogd moet worden, is dat op elk scherm alleen het inlogformulier.
+export function vlakkenVoor(scherm, inlogNodig = false) {
+  return VLAKKEN[inlogNodig ? 'inloggen' : scherm] ?? [];
 }
 
 export function schermVoor(hash) {
@@ -46,7 +47,7 @@ export function schermVoor(hash) {
 
 function toonScherm(scherm) {
   document.body.dataset.scherm = scherm;
-  const zichtbaar = new Set(vlakkenVoor(scherm));
+  const zichtbaar = new Set(vlakkenVoor(scherm, document.body.classList.contains('inloggen-niet-ingelogd')));
   const hoofd = document.getElementById('hoofdinhoud');
   for (const vlak of hoofd?.children ?? []) {
     vlak.classList.toggle('scherm-weg', !zichtbaar.has(vlak.id));

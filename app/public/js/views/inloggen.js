@@ -1,3 +1,5 @@
+import { vernieuw } from './kop.js';
+
 function toonFout(element, tekst) {
   element.textContent = tekst;
 }
@@ -95,10 +97,13 @@ export function start() {
   if (new URLSearchParams(window.location.search).get('proef') === '1') return;
 
   document.body.classList.add('inloggen-niet-ingelogd');
+  vernieuw();
   fetch('/api/account')
     .then(async (antwoord) => {
       if (antwoord.status === 404) {
         document.body.classList.remove('inloggen-niet-ingelogd');
+        document.getElementById('account')?.remove();
+        vernieuw();
         return;
       }
       if (antwoord.status === 401) {
@@ -163,6 +168,7 @@ export function start() {
       if (!gegevens.gebruiker?.email) throw new Error('De accountgegevens zijn onvolledig.');
 
       document.body.classList.remove('inloggen-niet-ingelogd');
+      vernieuw();
       const accountVak = document.getElementById('account');
       if (!accountVak) return;
       const accountKnop = document.createElement('button');

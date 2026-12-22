@@ -102,6 +102,10 @@ export function start() {
     vlak.innerHTML = '<p class="instellingen__laden">Instellingen laden…</p>';
     try {
       const antwoord = await fetch('/api/account');
+      if (antwoord.status === 404) {
+        vlak.innerHTML = '<p class="instellingen__melding" role="status">Accounts staan hier uit. Je kunt alles gebruiken zonder in te loggen.</p>';
+        return;
+      }
       if (!antwoord.ok) throw new Error('Je instellingen konden niet worden geladen.');
       const { gebruiker } = await antwoord.json();
       tekenInstellingen(gebruiker);

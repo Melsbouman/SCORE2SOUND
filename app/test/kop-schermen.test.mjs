@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kopTitel, schermVoor } from '../public/js/views/kop.js';
+import { kopTitel, schermVoor, vlakkenVoor } from '../public/js/views/kop.js';
 
 test('schermVoor kiest het scherm bij de hash', () => {
   assert.equal(schermVoor(''), 'begin');
@@ -21,4 +21,9 @@ test('kopTitel geeft de naam van het scherm en niets op de begin-schermen', () =
   assert.equal(kopTitel('#bewerken'), 'Editor');
   assert.equal(kopTitel('#projecten'), 'Bibliotheek');
   assert.equal(kopTitel('#instellingen'), 'Instellingen');
+});
+
+test('zolang inloggen nodig is, toont elk scherm het inlogformulier', () => {
+  for (const scherm of ['begin', 'editor', 'bibliotheek']) assert.deepEqual(vlakkenVoor(scherm, true), ['inloggen']);
+  assert.ok(!vlakkenVoor('begin').includes('inloggen'));
 });
