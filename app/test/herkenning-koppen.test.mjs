@@ -222,3 +222,20 @@ test('een halve kop op een lijn telt mee als er een stok aan zit', () => {
   assert.deepEqual(kopOpLijn(true).map((k) => [k.stap, k.soort]), [[4, 'half']]);
   assert.deepEqual(kopOpLijn(false), []);
 });
+
+test('een halve "kop" aan de stok van een zwarte kop (het haakje van een vlag) telt niet', () => {
+  const blad = (metStok) => bladMetKoppen([{ balk: 0, x: 200, stap: 2, soort: 'zwart' }], {
+    extra: ({ beeld, verwacht, stempel, lijnafstand }) => {
+      const y = Math.round(verwacht.balken[0].lijnen[0].a + lijnafstand);
+      // De "kop" staat drie lijnafstanden lager, met zijn linkerrand op de plek van de stok.
+      stempel('kop-half', 200, y + 3 * lijnafstand);
+      if (!metStok) return;
+      for (let yy = y; yy <= y + 3 * lijnafstand; yy += 1) {
+        for (let x = 200; x < 202; x += 1) beeld.pixels[yy * beeld.breedte + x] = 0;
+      }
+    },
+  });
+  const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
+  assert.deepEqual(soorten(blad(false)), ['zwart', 'half']);
+  assert.deepEqual(soorten(blad(true)), ['zwart']);
+});

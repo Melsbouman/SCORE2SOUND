@@ -156,6 +156,17 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     }
     return d;
   };
+  // Staat er van y1 tot y2 een (bijna) ononderbroken lijn rond kolom x?
+  const doorlopend = (x, y1, y2) => {
+    const marge = Math.max(2, Math.round(ia * 0.2));
+    const boven = Math.round(Math.min(y1, y2));
+    const onder = Math.round(Math.max(y1, y2));
+    let raak = 0;
+    for (let y = boven; y <= onder; y += 1) {
+      for (let d = -marge; d <= marge; d += 1) if (inkt(x + d, y)) { raak += 1; break; }
+    }
+    return raak >= (onder - boven + 1) * 0.9;
+  };
   // Precies een stok: rechts omhoog of links omlaag, en aan de andere kant van de kop geen rechte lijn. Een mol of een
   // herstellingsteken heeft zijn lijn links omhoog, en tussen twee stokken onder een waardestreep staat geen halve noot.
   const heeftStok = (links, y, kopBreedte) => {
@@ -286,7 +297,15 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
       for (let yy = o; yy <= n; yy += 1) for (let xx = l; xx <= r; xx += 1) if (zwart(xx, yy)) vol += 1;
       return vol >= (r - l + 1) * (n - o + 1) * 0.88;
     };
-    return gekozen.filter((kop) => kop.soort !== 'zwart' || !isBlokje(kop))
+    // Het haakje van een vlag lijkt op een halve kop: de linkerrand is dan de stok van een zwarte kop verderop. Bij een stok
+    // omlaag hangt de vlag onder die kop (stok links), bij een stok omhoog erboven (stok rechts).
+    const isVlaghaak = (kop) => !!zw && kop.soort === 'half' && gekozen.some((ander) => ander.soort === 'zwart'
+      && [[ander.x - ander.breedte / 2, 1], [ander.x + ander.breedte / 2 - 1, -1]].some(([stokX, richting]) => {
+        const afstand = (kop.y - ander.y) * richting;
+        return Math.abs(kop.x - kop.breedte / 2 - stokX) <= ia * 0.35 && afstand >= ia * 1.8 && afstand <= ia * 4.5
+          && doorlopend(Math.round(stokX), ander.y + richting * Math.round(ia * 0.6), kop.y - richting * Math.round(ia * 0.5));
+      }));
+    return gekozen.filter((kop) => (kop.soort !== 'zwart' || !isBlokje(kop)) && !isVlaghaak(kop))
       .sort((a, b) => a.x - b.x).map(({ x, y, stap, soort, score: s }) => ({ x: Math.round(x), y, stap, soort, score: Math.round(s * 1000) / 1000 }));
   });
 }
