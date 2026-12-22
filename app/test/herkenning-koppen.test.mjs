@@ -224,13 +224,13 @@ test('een halve kop op een lijn telt mee als er een stok aan zit', () => {
 });
 
 test('een halve "kop" aan de stok van een zwarte kop (het haakje van een vlag) telt niet', () => {
-  const blad = (metStok) => bladMetKoppen([{ balk: 0, x: 200, stap: 2, soort: 'zwart' }], {
+  const blad = (metStok, lager = 3) => bladMetKoppen([{ balk: 0, x: 200, stap: 2, soort: 'zwart' }], {
     extra: ({ beeld, verwacht, stempel, lijnafstand }) => {
       const y = Math.round(verwacht.balken[0].lijnen[0].a + lijnafstand);
-      // De "kop" staat drie lijnafstanden lager, met zijn linkerrand op de plek van de stok.
-      stempel('kop-half', 200, y + 3 * lijnafstand);
+      // De "kop" staat een paar lijnafstanden lager, met zijn linkerrand op de plek van de stok.
+      stempel('kop-half', 200, y + lager * lijnafstand);
       if (!metStok) return;
-      for (let yy = y; yy <= y + 3 * lijnafstand; yy += 1) {
+      for (let yy = y; yy <= y + lager * lijnafstand; yy += 1) {
         for (let x = 200; x < 202; x += 1) beeld.pixels[yy * beeld.breedte + x] = 0;
       }
     },
@@ -238,6 +238,8 @@ test('een halve "kop" aan de stok van een zwarte kop (het haakje van een vlag) t
   const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
   assert.deepEqual(soorten(blad(false)), ['zwart', 'half']);
   assert.deepEqual(soorten(blad(true)), ['zwart']);
+  // Een korte vlag begint al anderhalve lijnafstand onder de kop.
+  assert.deepEqual(soorten(blad(true, 1.5)), ['zwart']);
 });
 
 // Een korrelige zwarte kop (grijs gedrukt, veel witte pikkels) komt net niet bij de drempel; met een rechte stok telt hij toch.
@@ -265,4 +267,22 @@ test('een korrelige zwarte kop telt mee met een rechte stok, niet zonder stok of
   assert.deepEqual(soorten(blad(0)), ['zwart']);
   assert.deepEqual(soorten(blad(null)), []);
   assert.deepEqual(soorten(blad(-0.3)), []);
+});
+
+test('een halve "kop" met een schuine staart eronder (het bolletje van een achtste rust) telt niet', () => {
+  const blad = (metStaart) => bladMetKoppen([], {
+    extra: ({ beeld, verwacht, stempel, lijnafstand }) => {
+      const y = Math.round(verwacht.balken[0].lijnen[0].a + 1.5 * lijnafstand);
+      stempel('kop-half', 300, y);
+      if (!metStaart) return;
+      // Van de rechterrand schuin naar links omlaag.
+      const rechts = 300 + sjabloon('kop-half', lijnafstand).breedte - 2;
+      for (let d = 0; d <= 2 * lijnafstand; d += 1) {
+        for (let x = 0; x < 3; x += 1) beeld.pixels[(y + d) * beeld.breedte + rechts - Math.round(d * 0.4) + x - 2] = 0;
+      }
+    },
+  });
+  const soorten = (b) => zoekMetLijnen(b.beeld)[0].map((k) => k.soort);
+  assert.deepEqual(soorten(blad(false)), ['half']);
+  assert.deepEqual(soorten(blad(true)), []);
 });

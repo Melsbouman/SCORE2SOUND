@@ -167,6 +167,9 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     }
     return raak >= (onder - boven + 1) * 0.9;
   };
+  // Een stok die niet schuin staat: links omlaag of rechts omhoog, tot twee en een halve lijnafstand.
+  const heeftRechteStok = (links, y, kopBreedte) => doorlopend(links, y + Math.round(ia * 0.5), y + Math.round(ia * 2.5))
+    || doorlopend(links + kopBreedte - 1, y - Math.round(ia * 0.5), y - Math.round(ia * 2.5));
   // Precies een stok: rechts omhoog of links omlaag, en aan de andere kant van de kop geen rechte lijn. Een mol of een
   // herstellingsteken heeft zijn lijn links omhoog, en tussen twee stokken onder een waardestreep staat geen halve noot.
   const heeftStok = (links, y, kopBreedte) => {
@@ -266,10 +269,7 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
           // onder het bolletje van een achtste rust is geen stok.
           if (!beste.ja && zw && t.soort === 'zwart' && beste.v >= DREMPEL_MET_STOK) {
             const links = x - t.ankerX;
-            const rechts = links + t.breedte - 1;
-            const half = Math.round(ia * 0.5);
-            const rechteStok = doorlopend(links, y + half, y + Math.round(ia * 2.5)) || doorlopend(rechts, y - half, y - Math.round(ia * 2.5));
-            if (rechteStok && heeftStok(links, y, t.breedte) && !streepNaast(midden, y)) { beste = { v: beste.v, ja: true }; metStok = true; }
+            if (heeftRechteStok(links, y, t.breedte) && heeftStok(links, y, t.breedte) && !streepNaast(midden, y)) { beste = { v: beste.v, ja: true }; metStok = true; }
           }
           if (beste.ja && !(t.soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: metStok || !!t.gewoon });
         }
@@ -311,10 +311,33 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     const isVlaghaak = (kop) => !!zw && kop.soort === 'half' && gekozen.some((ander) => ander.soort === 'zwart'
       && [[ander.x - ander.breedte / 2, 1], [ander.x + ander.breedte / 2 - 1, -1]].some(([stokX, richting]) => {
         const afstand = (kop.y - ander.y) * richting;
-        return Math.abs(kop.x - kop.breedte / 2 - stokX) <= ia * 0.35 && afstand >= ia * 1.8 && afstand <= ia * 4.5
+        return Math.abs(kop.x - kop.breedte / 2 - stokX) <= ia * 0.35 && afstand >= ia * 1.3 && afstand <= ia * 4.5
           && doorlopend(Math.round(stokX), ander.y + richting * Math.round(ia * 0.6), kop.y - richting * Math.round(ia * 0.5));
       }));
-    return gekozen.filter((kop) => (kop.soort !== 'zwart' || !isBlokje(kop)) && !isVlaghaak(kop))
+    // Het bolletje van een achtste (of zestiende) rust lijkt ook op een halve kop: eronder loopt een dunne staart schuin naar
+    // links omlaag. Onder een halve kop staat hoogstens een rechte stok.
+    const heeftRustStaart = (kop) => {
+      const links = Math.round(kop.x - kop.breedte / 2);
+      const van = Math.round(kop.y + ia * 0.7);
+      const tot = Math.round(kop.y + ia * 1.5);
+      let x = links + kop.breedte - 1 + Math.round(ia * 0.3);
+      while (x > links && !zwart(x, van)) x -= 1;
+      if (x <= links) return false;
+      const begin = x;
+      for (let y = van + 1; y <= tot; y += 1) {
+        // De volgende rij: recht eronder of iets naar links.
+        const volgende = [0, -1, -2, 1].find((d) => zwart(x + d, y));
+        if (volgende === undefined) return false;
+        x += volgende;
+        let l = x; while (zwart(l - 1, y) && x - l < ia) l -= 1;
+        let r = x; while (zwart(r + 1, y) && r - x < ia) r += 1;
+        if (r - l + 1 > ia * 0.5) return false;
+        x = Math.round((l + r) / 2);
+      }
+      return begin - x >= ia * 0.25;
+    };
+    const isRustbol = (kop) => !!zw && kop.soort === 'half' && !heeftRechteStok(Math.round(kop.x - kop.breedte / 2), kop.y, kop.breedte) && heeftRustStaart(kop);
+    return gekozen.filter((kop) => (kop.soort !== 'zwart' || !isBlokje(kop)) && !isVlaghaak(kop) && !isRustbol(kop))
       .sort((a, b) => a.x - b.x).map(({ x, y, stap, soort, score: s }) => ({ x: Math.round(x), y, stap, soort, score: Math.round(s * 1000) / 1000 }));
   });
 }
