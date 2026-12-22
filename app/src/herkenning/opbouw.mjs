@@ -3,9 +3,8 @@
 // 1. De maten komen uit maten.mjs, balk voor balk en bladzijde voor bladzijde. Elke maat krijgt zijn plek op het blad (`vak`),
 //    en de eerste maat van een balk `regelbegin`, de eerste van een bladzijde `paginabegin`.
 // 2. Sleutel, voortekening en maatsoort komen uit de balkkop (kop.mjs) en gelden tot er een andere komt. Zonder gelezen
-//    maatsoort geldt 4/4, zonder sleutel de vioolsleutel. Waren de cijfers van een maatsoort niet zeker (kop.mjs geeft dan
-//    opties), dan kiezen we na de opbouw de optie waar de meeste maten tot de volgende maatsoort precies in passen. Een zeker
-//    gelezen maatsoort waar geen enkele maat in past, wijkt voor een optie waar de meeste maten in passen.
+//    maatsoort geldt 4/4, zonder sleutel de vioolsleutel. Welke maatsoort waar geldt, kiest maatsoortkeuze.mjs na de opbouw
+//    voor het hele stuk tegelijk: wat gelezen is (zeker of met opties) samen met de lengte van de maten.
 // 3. Elke nootkop en rust hoort bij de maat waarin zijn midden valt. Op volgorde van links naar rechts krijgen ze hun start:
 //    de som van de duren ervoor. Koppen boven elkaar (bijna dezelfde x) zijn een akkoord en starten samen.
 // 4. De toonhoogte volgt uit de plek op de balk en de sleutel. De voortekening geeft de standaard; een voorteken bij een noot

@@ -13,7 +13,8 @@ const GEWOON = [{ teller: 4, noemer: 4 }, { teller: 3, noemer: 4 }, { teller: 2,
 const KOSTEN = {
   past: 1, // een maat met inhoud die niet precies in de maatsoort past
   zekerNegeren: 3, // een zekere lezing negeren en de maatsoort van ervoor houden
-  zekerOptie: 1.5, // bij een zekere lezing toch iets nemen wat er ook op lijkt
+  bevestigd: 2, // extra om te negeren als de maat erna precies even lang is als wat er gelezen is
+  zekerOptie: 2, // bij een zekere lezing toch iets nemen wat er ook op lijkt
   optie: 0.5, // een onzekere lezing volgen (de volgende opties iets duurder)
   optieVerder: 0.1,
   onzekerNegeren: 0.4,
@@ -29,7 +30,7 @@ function gemeten(maat) {
   return maat.elementen.reduce((max, e) => Math.max(max, e.start + e.duur), 0);
 }
 
-// maten: de maten van de opbouw; grenzen: [{ vanaf, maatsoort?, opties?, zeker? }] in volgorde: waar iets gelezen is, met de
+// maten: de maten van de opbouw; grenzen: [{ vanaf, maatsoort?, opties? }] in volgorde: waar iets gelezen is, met de
 // zekere maatsoort of alleen opties. Past maat.maatsoort aan, en de rusten die de hele maat vullen.
 export function kiesMaatsoorten(maten, grenzen, kosten = KOSTEN) {
   if (!maten.length) return;
@@ -58,7 +59,8 @@ export function kiesMaatsoorten(maten, grenzen, kosten = KOSTEN) {
     let negeren = 0;
     lezingen.forEach((lezing, l) => {
       const extra = l === lezingen.length - 1 ? 0 : kosten.eerdereLezing;
-      negeren = Math.max(negeren, lezing.maatsoort ? kosten.zekerNegeren : kosten.onzekerNegeren);
+      const klopt = lezing.maatsoort && gemeten(maten[i]) === lengteVan(lezing.maatsoort);
+      negeren = Math.max(negeren, lezing.maatsoort ? kosten.zekerNegeren + (klopt ? kosten.bevestigd : 0) : kosten.onzekerNegeren);
       if (lezing.maatsoort && sleutelVan(lezing.maatsoort) === s) laagste = Math.min(laagste, extra);
       const plek = (lezing.opties ?? []).findIndex((o) => sleutelVan(o) === s);
       if (plek >= 0) laagste = Math.min(laagste, extra + (lezing.maatsoort ? kosten.zekerOptie : kosten.optie) + plek * kosten.optieVerder);
