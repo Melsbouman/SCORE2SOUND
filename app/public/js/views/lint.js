@@ -140,6 +140,11 @@ export function start(app) {
         }
         app.meld('bewaar-project', { naam });
       });
+      // Het lint staat er al voordat een project geopend is: vul de naam dan alsnog in.
+      app.op('project', () => {
+        bewaarInput.value = app.stand.project?.naam || app.stand.partituur?.titel || '';
+        bewaarFout.textContent = '';
+      });
       groepProject.append(bewaarForm);
 
       paneel.append(groepProject, groepTitel, groepExport);
