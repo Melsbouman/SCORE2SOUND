@@ -9,6 +9,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { herstelHerkenning } from '../../app/src/model/herstel.mjs';
 import { vulRustGaten } from '../../app/src/model/rustgaten.mjs';
 import { herstelTriolen } from '../../app/src/model/triolenherstel.mjs';
+import { herstelMaatduur } from '../../app/src/model/maatduurherstel.mjs';
 import { controleerMaatduur } from '../../app/src/controle/maatduur.mjs';
 
 const HERK = process.env.HERK || fileURLToPath(new URL('../../app/src/herkenning', import.meta.url));
@@ -82,17 +83,18 @@ export function bouwModel(paden, opties = {}) {
   return bouwMetBladen(paden, opties).partituur;
 }
 
-function bouwMetBladen(paden, { titel = '' } = {}) {
+function bouwMetBladen(paden, { titel = '', metLezing = false } = {}) {
   if (!opbouw) throw new Error('opbouw.mjs ontbreekt in deze versie van de herkenning');
   const { paginas, overgeslagen } = herkenBladen(paden);
   for (const { blad, reden } of overgeslagen) console.error(`Blad ${blad} overgeslagen: ${reden}`);
-  return { partituur: opbouw.bouwPartituur(paginas, { titel }), overgeslagen };
+  return { partituur: opbouw.bouwPartituur(paginas, { titel, metLezing }), overgeslagen };
 }
 
 // Een stuk meten: het model met de herstelketen erachter, en de maten waarvan de duur niet klopt. Anders dan de app vult dit de
 // lege maten niet met een hele rust: daarna zou een weggevallen maat niet meer als fout tellen.
 export function meetStuk(paden) {
-  const model = bouwMetBladen(paden);
-  const partituur = herstelTriolen(vulRustGaten(herstelHerkenning(model.partituur)).partituur).partituur;
+  const model = bouwMetBladen(paden, { metLezing: true });
+  const metTriolen = herstelTriolen(vulRustGaten(herstelHerkenning(model.partituur)).partituur).partituur;
+  const partituur = process.env.GEEN_MAATDUUR ? metTriolen : herstelMaatduur(metTriolen).partituur;
   return { partituur, meldingen: controleerMaatduur(partituur), overgeslagen: model.overgeslagen };
 }

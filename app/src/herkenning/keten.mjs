@@ -25,6 +25,7 @@ import { bouwPartituur } from './opbouw.mjs';
 import { herstelHerkenning } from '../model/herstel.mjs';
 import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
+import { herstelMaatduur } from '../model/maatduurherstel.mjs';
 import { markeerVerdachteNoten } from '../model/verdacht.mjs';
 import { controleerMaatduur, maatsoortVermoedens } from '../controle/maatduur.mjs';
 import { lijktHandschrift, HANDSCHRIFT_TEKST } from './handschrift.mjs';
@@ -120,7 +121,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   const bladenZonderBalken = paginas.filter((pagina) => !pagina.raster?.balken?.length).map((pagina) => pagina.herkomst?.pagina ?? pagina.blad);
   const metBalken = paginas.filter((pagina) => pagina.raster?.balken?.length);
   if (!metBalken.length) throw fout('Op deze bladzijden zijn geen notenbalken gevonden.', 'geen-notenbalken');
-  let partituur = bouwPartituur(metBalken, { titel });
+  let partituur = bouwPartituur(metBalken, { titel, metLezing: true });
   partituur = {
     ...partituur,
     bron: { herkenning: 'browser', bladen: metBalken.map((pagina) => ({ nummer: pagina.blad, breedte: pagina.breedte, hoogte: pagina.hoogte, herkomst: pagina.herkomst })) },
@@ -128,7 +129,8 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
   partituur = herstelHerkenning(partituur);
   const rustGaten = vulRustGaten(partituur);
   const triolen = herstelTriolen(rustGaten.partituur);
-  partituur = vulLegeMaten(triolen.partituur);
+  const maatduren = herstelMaatduur(triolen.partituur);
+  partituur = vulLegeMaten(maatduren.partituur);
   const maatMeldingen = [...controleerMaatduur(partituur), ...maatsoortVermoedens(partituur)];
   partituur = markeerVerdachteNoten(markeerFouteMaten(partituur, maatMeldingen));
   const meldingen = [
@@ -137,6 +139,7 @@ export function bouwUitPaginas(paginas, { titel = '', overgeslagen = [] } = {}) 
     ...metBalken.filter((pagina) => pagina.handschrift).map(({ blad }) => herkenMelding(`Pagina ${blad} ${HANDSCHRIFT_TEKST}`)),
     ...(rustGaten.meldingen ?? []),
     ...(triolen.meldingen ?? []),
+    ...maatduren.meldingen,
     ...maatMeldingen,
   ];
   return { partituur, meldingen, bladenZonderBalken };

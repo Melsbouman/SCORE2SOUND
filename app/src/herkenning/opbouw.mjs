@@ -47,8 +47,9 @@ export function alterUitVoortekening(stam, kwinten) {
 
 // paginas: [{ blad, raster, schaal, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes }] zoals de
 // herkenningsstappen ze geven (aantallen uit cijfers.mjs, triolen uit groepcijfers.mjs en hokjes uit hokjes.mjs mogen
-// ontbreken). Geeft een Partituur.
-export function bouwPartituur(paginas, { titel = '' } = {}) {
+// ontbreken). Met metLezing krijgt elke noot en rust `lezing` mee: wat er gezien is, voor maatduurherstel.mjs (dat haalt het er
+// weer af). Geeft een Partituur.
+export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
   const maten = [];
   let sleutel = { teken: 'G', lijn: 2 };
   let kwinten = 0;
@@ -163,6 +164,7 @@ export function bouwPartituur(paginas, { titel = '' } = {}) {
             maat.elementen.push({
               soort: 'rust', start, duur, stem: 1, notenbalk: 1, ...(heel && alleenHeleRust ? { heleMaat: true } : {}),
               zekerheid: 0.9, plek: plekVan(pagina, p, g.rust, ia, balk),
+              ...(metLezing ? { lezing: { soort: g.rust.soort } } : {}),
             });
             start += duur;
             vorigeNoot = null;
@@ -202,6 +204,7 @@ export function bouwPartituur(paginas, { titel = '' } = {}) {
             toonhoogte: { stap: plaats.stap, alter, octaaf: plaats.octaaf }, akkoord,
             overbinding: { begin: false, eind: false }, articulaties: [], legato: { begin: false, eind: false }, versiering: null,
             zekerheid: 0.9, plek: plekVan(pagina, p, noot, ia),
+            ...(metLezing ? { lezing: { stok: Boolean(noot.stok), delingen: noot.delingen ?? 0, soort: noot.soort, score: noot.score } } : {}),
             ...(tuplet ? { tuplet } : {}),
           };
           maat.elementen.push(element);
