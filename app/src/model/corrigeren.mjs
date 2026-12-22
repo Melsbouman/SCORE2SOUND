@@ -1,3 +1,4 @@
+import { vingerafdruk } from './vingerafdruk.mjs';
 export function leesId(id) {
   const delen = id.split('-');
   if (delen[0] !== 'n' || delen.length < 4) return null;
@@ -191,6 +192,8 @@ export function keurMaatGoed(partituur, partijId, maatIndex) {
     for (const element of maat.elementen) {
       if (element.soort === 'noot' || element.soort === 'rust') element.zekerheid = 1;
     }
+    // Onthoud wat is goedgekeurd: verandert de maat later, dan telt de controle hem weer mee (controle/twijfelmaten.mjs).
+    maat.goedgekeurd = vingerafdruk(maat);
   }
 
   return kopie;
