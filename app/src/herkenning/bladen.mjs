@@ -1,10 +1,11 @@
-// Grijze bladzijden voor de herkenning uit een pdf (de gescande beelden erin) of uit een losse foto of afbeelding. Werkt in de
-// browser en in Node: een JPEG of PNG ontcijferen doet de aanroeper (`ontcijfer(bytes, type, { foto })` geeft { breedte,
-// hoogte, pixels } in grijs); in de browser met createImageBitmap en een OffscreenCanvas.
-// Een digitale pdf (getekend met lijnen en lettertekens, zonder gescand beeld) kan de herkenning nog niet lezen: dan geeft het
-// een fout met `code: 'geen-beelden'`, zodat de app kan terugvallen op de server.
+// Grijze bladzijden voor de herkenning uit een pdf of uit een losse foto of afbeelding. Werkt in de browser en in Node: een
+// JPEG of PNG ontcijferen doet de aanroeper (`ontcijfer(bytes, type, { foto })` geeft { breedte, hoogte, pixels } in grijs); in
+// de browser met createImageBitmap en een OffscreenCanvas.
+// Van een gescande bladzijde nemen we de beelden; een digitale bladzijde (lijnen en lettertekens) tekent pdfteken.mjs zelf.
+// Is er geen van beide, dan geeft het een fout met `code: 'geen-beelden'`, zodat de app kan terugvallen op de server.
 import { openPdf } from '../pdf/lezer.mjs';
 import { beeldenOpPagina } from '../pdf/beelden.mjs';
+import { tekenPagina, telTekenwerk } from './pdfteken.mjs';
 
 // Breder dan dit (pixels) verkleint de herkenning eerst: sneller, en de stappen werken vanaf ongeveer 8 pixels per lijnafstand.
 export const MAX_BREEDTE = 2600;
@@ -133,6 +134,34 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
   return { breedte, hoogte, pixels };
 }
 
+// Zoveel vlakken, lijnen en letters moet een bladzijde hebben om haar zelf te tekenen: zonder beeld weinig, met een beeld meer
+// (een paginanummer of stempel op een scan), en met een beeld over bijna de hele bladzijde veel meer.
+const WEINIG_TEKENWERK = 20;
+const BEELD_EN_TEKENWERK = 200;
+const SCAN_EN_TEKENWERK = 500;
+
+// Deel van de bladzijde dat door beelden bedekt is (opgeteld, hooguit 1).
+function bedekking(maat, beelden) {
+  const [x0, y0, x1, y1] = maat;
+  const pagina = Math.abs((x1 - x0) * (y1 - y0)) || 612 * 792;
+  const beeld = beelden.reduce((som, { matrix }) => som + (matrix ? Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) : 0), 0);
+  return Math.min(1, beeld / pagina);
+}
+
+// Is de bladzijde (ook) met lijnen en letters gemaakt? Dan zelf tekenen; anders blijven de beelden van de scan zoals ze zijn.
+async function isDigitaal(pdf, pagina, beelden) {
+  let aantal;
+  try {
+    aantal = await telTekenwerk(pdf, pagina);
+  } catch {
+    return false;
+  }
+  if (!beelden.length) return aantal >= WEINIG_TEKENWERK;
+  const deel = bedekking(pagina.maat, beelden);
+  if (deel >= 0.8) return aantal >= SCAN_EN_TEKENWERK;
+  return aantal >= BEELD_EN_TEKENWERK || (deel < 0.5 && aantal >= WEINIG_TEKENWERK);
+}
+
 // De grijze bladzijden van een bestand, één voor één (zodat er niet alles tegelijk in het geheugen staat). opties: { bladen:
 // '1-3' (leeg is alles), ontcijfer(bytes, type, { foto }), voortgang(plek, aantal, blad), overslaan(blad, reden) }.
 // Geeft per bladzijde { blad, breedte, hoogte, pixels }.
@@ -165,6 +194,20 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
     const pagina = pdf.paginas[nummer - 1];
     const getekend = await beeldenOpPagina(pdf, pagina);
     const beelden = getekend.filter((b) => b.soort === 'grijs' || b.soort === 'jpeg');
+    const draaiing = Number(pagina.woordenboek.match(/\/Rotate\s+(-?\d+)/)?.[1] ?? 0);
+    if (await isDigitaal(pdf, pagina, getekend)) {
+      let blad = null;
+      try {
+        blad = await tekenPagina(pdf, pagina, { ontcijfer });
+      } catch {
+        // Lukt het tekenen niet, dan de beelden (als die er zijn).
+      }
+      if (blad) {
+        gegeven += 1;
+        yield { blad: nummer, ...draai(blad, draaiing) };
+        continue;
+      }
+    }
     if (!beelden.length) {
       for (const beeld of getekend) ongelezen.add(beeld.filters.at(-1) ?? 'onbekend');
       overslaan(nummer, getekend.length ? 'onleesbaar beeld' : 'geen beeld');
@@ -183,7 +226,6 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
       overslaan(nummer, 'onleesbaar beeld');
       continue;
     }
-    const draaiing = Number(pagina.woordenboek.match(/\/Rotate\s+(-?\d+)/)?.[1] ?? 0);
     gegeven += 1;
     yield { blad: nummer, ...draai(plaatsBeelden(pagina.maat, grijs), draaiing) };
   }
@@ -193,7 +235,7 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
   if (!gegeven && ongelezen.size) {
     throw fout('De scans in deze pdf zijn op een manier opgeslagen die de herkenning in de browser nog niet kan lezen.', 'onleesbaar');
   }
-  if (!gegeven) throw fout('Deze pdf heeft geen gescande bladzijden. Een digitale pdf kan de herkenning in de browser nog niet lezen.', 'geen-beelden');
+  if (!gegeven) throw fout('Op deze pdf staat geen bladzijde die de herkenning in de browser kan lezen.', 'geen-beelden');
 }
 
 // Alle grijze bladzijden van een bestand in een lijst (voor tests en kleine bestanden).

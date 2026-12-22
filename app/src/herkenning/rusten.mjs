@@ -42,9 +42,12 @@ export function zoekAchtsten(vormen, labels, breedte, balk, ia) {
     const x = (staart.links + staart.rechts) / 2;
     const voet = stapOp(staart.onder, x);
     if (voet < 5 || voet > 6.8 || stapOp(staart.boven, x) > 4.8 || staart.rechts - staart.links > ia * 1.45
-      || staart.onder - staart.boven < ia) continue;
+      || staart.onder - staart.boven < ia * 0.7) continue;
+    // Een korte voet: de staart is ook onder het bolletje doorgesneden (dunne staart, weg met de lijn). Dan moet er een stuk
+    // bij horen; dat steekt met de schuine staart verder naar rechts, en samen mogen ze iets lager zijn.
+    const kort = staart.onder - staart.boven < ia;
     const delen = [staart, ...vormen.filter((v) => v !== staart
-      && v.links >= staart.links - ia * 0.95 && v.rechts >= staart.links - ia * 0.35 && v.rechts <= staart.rechts + ia * 0.1
+      && v.links >= staart.links - ia * 0.95 && v.rechts >= staart.links - ia * 0.35 && v.rechts <= staart.rechts + ia * (kort ? 0.45 : 0.1)
       && stapOp(v.boven, x) >= 1.3 && stapOp(v.onder, x) <= 4.8)];
     const links = Math.min(...delen.map((v) => v.links));
     const rechts = Math.max(...delen.map((v) => v.rechts));
@@ -53,7 +56,7 @@ export function zoekAchtsten(vormen, labels, breedte, balk, ia) {
     const w = (rechts - links + 1) / ia;
     const h = (onder - boven + 1) / ia;
     const top = stapOp(boven, x);
-    if (w < 0.65 || w > 1.45 || h < 1.7 || h > 2.45 || top < 1.3 || top > 3.2) continue;
+    if (w < 0.65 || w > 1.45 || h < (kort ? 1.5 : 1.7) || h > 2.45 || top < 1.3 || top > 3.2) continue;
     const ids = new Set(delen.map((v) => v.id));
     // Per rij de eerste en laatste zwarte pixel, van een deel van de hoogte.
     const rijen = (van, tot) => {
@@ -86,6 +89,32 @@ export function zoekAchtsten(vormen, labels, breedte, balk, ia) {
   }
   return uit;
 }
+
+// Koppen die in werkelijkheid op een rust liggen, vallen weg (de rusten lezen we pas na de koppen). Een kwartrust in oude druk
+// is zo dik dat het kopsjabloon er een of twee keer in past. Als losse vorm lijkt hij sterk op de kwartrust uit Bravura
+// (0,85 of meer, een kop met stok komt niet boven 0,7) en hij staat midden op de balk. Een blokje dat gevuld is en maar een
+// halve lijnafstand hoog, is een hele of halve rust: een losse kop is een lijnafstand hoog.
+export function zonderKoppenOpRusten(kaal, raster, schaal, koppen) {
+  const ia = schaal.lijnafstand;
+  const { labels, vormen } = vindVormen(kaal, { minPixels: Math.round(ia * ia * 0.3) });
+  const kwart = sjabloon('rust-kwart', ia);
+  return koppen.map((rij, b) => {
+    const lijn = raster.balken[b].lijnen[0];
+    const rusten = vormen.filter((v) => {
+      const w = (v.rechts - v.links + 1) / ia;
+      const h = (v.onder - v.boven + 1) / ia;
+      if (w < 0.6 || w > 1.8 || h > 3.4 || !rij.some((kop) => ligtIn(kop, v))) return false;
+      const vulling = v.pixels / ((v.rechts - v.links + 1) * (v.onder - v.boven + 1));
+      if (h <= 0.75) return w >= 0.9 && vulling >= 0.85;
+      const midden = ((v.boven + v.onder) / 2 - lijn.a - lijn.b * v.links) / ia;
+      if (h < 2 || midden < 1 || midden > 3 || vulling > 0.7) return false;
+      return vergelijkVorm((x, y) => labels[y * kaal.breedte + x] === v.id, v, kwart) >= 0.8;
+    });
+    return rusten.length ? rij.filter((kop) => !rusten.some((v) => ligtIn(kop, v))) : rij;
+  });
+}
+
+const ligtIn = (kop, vorm) => kop.x >= vorm.links && kop.x <= vorm.rechts && kop.y >= vorm.boven && kop.y <= vorm.onder;
 
 export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], balkkoppen = null, voortekens = null, noten = null } = {}) {
   const ia = schaal.lijnafstand;
@@ -172,7 +201,7 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       // Een blokje van een oude meermaatsrust: gevuld, smal, van de tweede lijn tot de middelste of tot de vierde lijn.
       // Het hoge blokje mag een spleetje hebben (een kwartrust vult nog niet de helft van zijn kader); het lage blokje is
       // minstens bijna een lijnafstand hoog (anders is het het losse bolletje van een achtste rust).
-      if (w >= 0.3 && w <= 0.9 && vulling >= 0.75) {
+      if (w >= 0.4 && w <= 0.9 && vulling >= 0.75) {
         const bovenStap = (kader.boven - yOp(0, x)) / (ia / 2);
         const onderStap = (kader.onder - yOp(0, x)) / (ia / 2);
         if (vulling >= 0.8 && h >= 0.9 && Math.abs(bovenStap - 2) <= 0.6 && Math.abs(onderStap - 4) <= 0.6) return 'twee';
@@ -227,7 +256,17 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
     const naStreep = (v) => (strepen[b] ?? []).some((s) => s.rechts < v.links + 2 && v.links - s.rechts <= ia * 1.3);
     const cijfer = (v) => naStreep(v) && [0, 4].some((boven) => halveBalk(v, boven) && vormen.some((o) => o !== v && halveBalk(o, 4 - boven)
       && Math.min(v.rechts, o.rechts) - Math.max(v.links, o.links) >= ia * 0.5));
-    kandidaten = kandidaten.filter((v) => !cijfer(v));
+    // Hangen de cijfers aan elkaar (of staat er een ¢), dan is het na een streep één vorm over de hele balk. Geen rust is zo
+    // hoog; zo'n maatsoort aan het eind van de regel leest kop.mjs niet, dus die werd hier een kwartrust.
+    const heleBalk = (v) => {
+      const x = (v.links + v.rechts) / 2;
+      return v.boven <= yOp(0, x) + ia * 0.25 && v.onder >= yOp(8, x) - ia * 0.25;
+    };
+    // Na de laatste maatstreep, vlak voor het eind van de balk, staat geen maat meer: wat daar staat, kondigt de volgende
+    // regel aan (maatsoort, ¢, voortekens).
+    const naSlot = (v) => (strepen[b] ?? []).some((s) => s.rechts < v.links && balk.rechts - s.rechts <= ia * 4.5)
+      && !(strepen[b] ?? []).some((s) => s.links > v.rechts);
+    kandidaten = kandidaten.filter((v) => !cijfer(v) && !naSlot(v) && !(naStreep(v) && heleBalk(v)));
     // Achtste rusten op hun vorm eerst; hun stukken doen verder niet mee.
     const gebruikt = new Set();
     const vrij = vormen.filter((vorm) => vorm.links >= kopEinde && vorm.rechts <= balk.rechts

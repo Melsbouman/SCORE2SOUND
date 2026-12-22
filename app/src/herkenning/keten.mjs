@@ -17,7 +17,7 @@ import { zoekNootkoppen } from './koppen.mjs';
 import { bepaalDuren } from './duren.mjs';
 import { verwijderHulplijnen } from './hulplijnen.mjs';
 import { zoekVoortekens } from './voortekens.mjs';
-import { zoekRusten } from './rusten.mjs';
+import { zoekRusten, zonderKoppenOpRusten } from './rusten.mjs';
 import { leesMeermaatsAantallen } from './cijfers.mjs';
 import { leesTriolen } from './groepcijfers.mjs';
 import { zoekHokjes } from './hokjes.mjs';
@@ -84,7 +84,7 @@ export function herkenPagina(origineel) {
   const kaal = verwijderLijnen(zw, raster, schaal);
   const maten = vindMaten(zw, raster, schaal);
   const balkkoppen = leesBalkkoppen(kaal, raster, schaal, { zw, strepen: maten.map((maat) => maat.strepen) });
-  const koppen = zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw });
+  const koppen = zonderKoppenOpRusten(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw }));
   const noten = bepaalDuren(kaal, raster, schaal, koppen);
   // Voortekens op het beeld zonder hulplijnen: een kruis dat een hulplijn raakt, is dan een losse vorm.
   const zonderHulplijnen = verwijderHulplijnen(kaal, raster, schaal, koppen);

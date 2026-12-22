@@ -93,8 +93,8 @@ export function start(app) {
   }
 
   // Herkennen in de browser (de eigen herkenning, in een Web Worker: herken-worker.js). Geeft { partituur, meldingen } als het
-  // lukte, null als het misging of afgebroken werd, of TERUGVAL als de browser dit bestand nog niet goed kan lezen (een digitale
-  // pdf, geen notenbalken gevonden, een onleesbaar bestand, of een browser zonder module-workers): dan probeert de server het.
+  // lukte, null als het misging of afgebroken werd, of TERUGVAL als de browser dit bestand nog niet goed kan lezen (een pdf
+  // zonder leesbare bladzijde, geen notenbalken gevonden, een onleesbaar bestand, of een browser zonder module-workers): dan probeert de server het.
   // Met 'server' in de browseropslag onder 'score2sound-herkenning' gaat het altijd via de server.
   const TERUGVAL = Symbol('terugval');
   const NAAR_SERVER = new Set(['geen-beelden', 'jpx', 'geen-notenbalken', 'onleesbaar']);

@@ -2,7 +2,7 @@ import { duurGebalkteZestiende, maatLengte } from './duur.mjs';
 
 const STANDAARD_RUSTDUREN = [1920, 1440, 960, 720, 480, 360, 240, 180, 120, 90, 60, 45, 30];
 
-function maakRustduren(duur) {
+export function maakRustduren(duur) {
   const duren = [];
   let resterend = duur;
 
@@ -90,4 +90,22 @@ export function herstelMaatduur(partituur, partijId, maatIndex) {
   }
 
   return kopie;
+}
+
+// Hoeveel noten van `voor` in `na` weg of korter zijn (voor een melding vóór het herstellen).
+export function aantalGeraakteNoten(voor, na) {
+  let aantal = 0;
+  for (const partij of voor.partijen) {
+    const andere = na.partijen.find((item) => item.id === partij.id);
+    for (const maat of partij.maten) {
+      const noten = (andere?.maten.find((item) => item.index === maat.index)?.elementen ?? []).filter((e) => e.soort === 'noot');
+      for (const noot of maat.elementen.filter((e) => e.soort === 'noot')) {
+        const gevonden = noten.findIndex((e) => e.start === noot.start && e.stem === noot.stem && e.duur >= noot.duur
+          && JSON.stringify(e.toonhoogte) === JSON.stringify(noot.toonhoogte));
+        if (gevonden === -1) aantal += 1;
+        else noten.splice(gevonden, 1);
+      }
+    }
+  }
+  return aantal;
 }
