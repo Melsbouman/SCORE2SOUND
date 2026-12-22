@@ -85,10 +85,11 @@ export function leesTriolen(kaal, raster, schaal, noten) {
         }
         if (cijfer !== null && beste >= 0.75) {
           const x = (vorm.links + vorm.rechts) / 2;
-          if (stokX.length >= 3 && scores[stokX.length] >= beste - 0.1) cijfer = stokX.length;
+          // Een 3 die duidelijk boven drie stokken staat, is een 3; anders weegt het aantal stokken mee.
+          const deel = cijfer === 3 && stokX.length > 3 && stokX.length !== 6 ? drieOnder(groep, stokX, x, ia) : null;
+          if (!deel && stokX.length >= 3 && scores[stokX.length] >= beste - 0.1) cijfer = stokX.length;
           // Bij twee stokken kan het geen kwartool of meer zijn: dat is een accent of ander teken.
           if (stokX.length < 3 && cijfer > 3) continue;
-          const deel = cijfer === 3 && stokX.length > 3 && stokX.length !== 6 ? drieOnder(groep, stokX, x, ia) : null;
           uitkomst.push({ koppen: (deel ?? groep).map((i) => i.plek), aantal: cijfer, x });
           break;
         }

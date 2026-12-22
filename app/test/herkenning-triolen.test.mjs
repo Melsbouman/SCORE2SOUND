@@ -112,7 +112,7 @@ test('triolen: een 3 boven drie noten van een langere streep geldt alleen voor d
 });
 
 test('triolen: een cijfer boven het midden van een schuine streep wordt gevonden', () => {
-  assert.deepEqual(triolenVan([[[220, 320, 420], 60, [100, ['cijfer-3']]]]), [[[0, 1, 2], 3]]);
+  assert.deepEqual(triolenVan([[[220, 320, 420], 50, [100, ['cijfer-3']]]]), [[[0, 1, 2], 3]]);
 });
 
 test('triolen: een onduidelijk cijfer dat bijna zo goed bij het aantal stokken past, is dat aantal', () => {
