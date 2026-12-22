@@ -24,6 +24,9 @@ const SOORTEN = [['zwart', 'kop-zwart'], ['half', 'kop-half'], ['heel', 'kop-hee
 const GEWOON_DREMPEL = 0.7;
 // Hoe dicht een open kop bij de drempel moet komen om ook een paar pixels hoger en lager te proberen.
 const BIJNA = 0.12;
+// Een derde kans voor een halve kop: op en tegen een notenbalklijn blijft er na het weghalen van de lijn weinig van een dunne
+// rand over, en de score komt net niet bij de drempel. Met een stok en een gat erin (zie heeftStok en heeftGat) is deze lager.
+const DREMPEL_MET_STOK = 0.73;
 function alleenBuitenrand(t) {
   const { breedte: w, hoogte: h } = t;
   const buiten = (x, y) => x < 0 || y < 0 || x >= w || y >= h || (!t.pixels[y * w + x] && !t.binnen[y * w + x]);
@@ -103,6 +106,103 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     return true;
   };
 
+  // Een zwarte "kop" in een waardestreep: vanuit het midden loopt een dikke zwarte strook naar links en rechts veel verder dan
+  // een kop (of twee koppen van een akkoord) breed is. We volgen de strook kolom voor kolom, zodat een schuine streep meetelt.
+  // Een hulplijn of rest van een notenbalklijn is dunner dan die strook en telt niet.
+  const minDik = Math.max(Math.ceil(schaal.lijndikte) + 1, Math.round(ia * 0.35));
+  const strookRond = (x, y) => {
+    if (!zwart(x, y)) return null;
+    let boven = y;
+    while (zwart(x, boven - 1) && y - boven < ia) boven -= 1;
+    let onder = y;
+    while (zwart(x, onder + 1) && onder - y < ia) onder += 1;
+    return { boven, onder };
+  };
+  const loopt = (x, y, richting, ver) => {
+    let yy = y;
+    let d = 0;
+    while (d < ver) {
+      const xx = x + richting * (d + 1);
+      // De streep schuift per kolom hoogstens een pixel of twee.
+      const s = strookRond(xx, yy) ?? strookRond(xx, yy - 1) ?? strookRond(xx, yy + 1);
+      if (!s || s.onder - s.boven + 1 < minDik) break;
+      // Bij een stok is de strook hoog: daar houden we de hoogte vast.
+      if (s.onder - s.boven + 1 <= ia * 0.8) yy = Math.round((s.boven + s.onder) / 2);
+      d += 1;
+    }
+    return d;
+  };
+  const inWaardestreep = (x, y) => {
+    const s = strookRond(x, y);
+    if (!s || s.onder - s.boven + 1 < minDik) return false;
+    const midden = s.onder - s.boven + 1 <= ia * 0.8 ? Math.round((s.boven + s.onder) / 2) : y;
+    // Twee koppen naast elkaar (seconde, divisi) zijn samen zo'n 2,6 lijnafstanden: de grens ligt daarboven.
+    const ver = Math.round(ia * 3);
+    return loopt(x, midden, -1, ver) + loopt(x, midden, 1, ver) >= ver;
+  };
+
+  // Op het beeld met notenbalklijnen (zw): daar zijn stokken en de rand van een open kop nog heel.
+  const inkt = (x, y) => x >= 0 && x < breedte && y >= 0 && y < hoogte && zw.pixels[y * breedte + x] === 1;
+  // Hoe ver loopt er vanaf (x, y) een rechte lijn omhoog (-1) of omlaag (1)?
+  const lijnLengte = (x, y, richting) => {
+    let xx = x;
+    let d = 0;
+    while (d < ia * 2) {
+      const yy = y + richting * d;
+      if (!inkt(xx, yy)) {
+        if (inkt(xx - 1, yy)) xx -= 1; else if (inkt(xx + 1, yy)) xx += 1; else break;
+      }
+      d += 1;
+    }
+    return d;
+  };
+  // Precies een stok: rechts omhoog of links omlaag, en aan de andere kant van de kop geen rechte lijn. Een mol of een
+  // herstellingsteken heeft zijn lijn links omhoog, en tussen twee stokken onder een waardestreep staat geen halve noot.
+  const heeftStok = (links, y, kopBreedte) => {
+    const marge = Math.max(2, Math.round(ia * 0.25));
+    const half = Math.round(ia * 0.5);
+    const langs = (x, past) => { for (let d = -marge; d <= marge; d += 1) if (past(x + d)) return true; return false; };
+    const stok = (x, richting) => langs(x, (xx) => lijnLengte(xx, y + richting * half, richting) >= ia * 2 && lijnLengte(xx, y - richting * half, -richting) < ia);
+    const lijn = (x) => langs(x, (xx) => lijnLengte(xx, y - half, -1) >= ia * 1.2 || lijnLengte(xx, y + half, 1) >= ia * 1.2);
+    const rechts = links + kopBreedte - 1;
+    return (stok(rechts, -1) && !lijn(links)) || (stok(links, 1) && !lijn(rechts));
+  };
+  // Een gat: wit rond het midden van de kop dat binnen de maten van een kop door zwart is ingesloten.
+  const heeftGat = (mx, my) => {
+    const zoek = Math.max(2, Math.round(ia * 0.3));
+    const gezien = new Set();
+    for (let sy = my - zoek; sy <= my + zoek; sy += 1) {
+      for (let sx = mx - 2; sx <= mx + 2; sx += 1) {
+        if (inkt(sx, sy) || gezien.has(sy * breedte + sx)) continue;
+        const rij = [[sx, sy]];
+        gezien.add(sy * breedte + sx);
+        let n = 0;
+        let dicht = true;
+        while (rij.length && dicht) {
+          const [px, py] = rij.pop();
+          n += 1;
+          if (Math.abs(px - mx) > ia * 0.6 || Math.abs(py - my) > ia * 0.45) dicht = false;
+          for (const [qx, qy] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]]) {
+            if (inkt(qx, qy) || gezien.has(qy * breedte + qx)) continue;
+            gezien.add(qy * breedte + qx);
+            rij.push([qx, qy]);
+          }
+        }
+        if (dicht && n >= ia * ia * 0.08) return true;
+      }
+    }
+    return false;
+  };
+  // Een dikke strook die vlak boven of onder de kop veel breder is dan de kop: een waardestreep (of tremolo).
+  const streepNaast = (mx, my) => {
+    const ver = Math.round(ia * 2);
+    for (let y = Math.round(my - ia * 0.8); y <= my + ia * 0.8; y += 1) {
+      const s = strookRond(mx, y);
+      if (s && s.onder - s.boven + 1 >= minDik && loopt(mx, y, -1, ver) + loopt(mx, y, 1, ver) >= ia * 1.5) return true;
+    }
+    return false;
+  };
+
   return raster.balken.map((balk, b) => {
     const treffers = [];
     const yOp = (stap, x) => balk.lijnen[0].a + balk.lijnen[0].b * x + (stap * ia) / 2;
@@ -139,7 +239,19 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
               }
             }
           }
-          if (beste.ja && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: !!t.gewoon });
+          let metStok = false;
+          if (!beste.ja && zw && t.soort === 'half' && !t.gewoon) {
+            const zonderLijnen = { ...t, open: true };
+            for (let dy = -hoogteSpeling; dy <= hoogteSpeling; dy += 1) {
+              const v = score(zonderLijnen, x, y + dy);
+              if (v >= DREMPEL_MET_STOK && (!metStok || v > beste.v) && heeftStok(x - t.ankerX, y + dy, t.breedte) && heeftGat(midden, y + dy) && !streepNaast(midden, y + dy)) {
+                beste = { v, ja: true };
+                ky = y + dy;
+                metStok = true;
+              }
+            }
+          }
+          if (beste.ja && !(t.soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: metStok || !!t.gewoon });
         }
       }
     }

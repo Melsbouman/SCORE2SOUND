@@ -162,3 +162,63 @@ test('een blokje van twee of vier maten rust is geen zwarte kop', () => {
   const gevonden = zoek(beeld);
   assert.deepEqual(gevonden[0].map((kop) => [kop.stap, kop.soort]), [[3, 'zwart']]);
 });
+
+// Waardestrepen zijn net zo zwart als een kop. Een zwarte strook die veel verder doorloopt dan een of twee koppen is een streep,
+// recht of schuin; twee koppen naast elkaar (een seconde) blijven koppen.
+test('in een waardestreep zit geen zwarte kop; twee koppen naast elkaar wel', () => {
+  const { beeld } = bladMetKoppen([], {
+    extra: ({ beeld: blad, verwacht, stempel, lijnafstand }) => {
+      const balk = verwacht.balken[0];
+      const y = (stap) => Math.round(balk.lijnen[0].a + (stap * lijnafstand) / 2);
+      const vlak = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += 1) for (let yy = y0; yy <= y1; yy += 1) blad.pixels[yy * blad.breedte + x] = 0; };
+      // Een rechte en een schuine dubbele streep van vijf lijnafstanden (half zo dik als de lijnafstand), met een stok aan beide kanten.
+      for (const [x0, helling, top] of [[200, 0, y(1) - 2], [400, 0.15, y(1) - 6]]) {
+        for (let x = x0; x <= x0 + 100; x += 1) {
+          const t = Math.round(top + helling * (x - x0));
+          vlak(x, x, t, t + 9);
+          vlak(x, x, t + 13, t + 22);
+        }
+        vlak(x0, x0 + 1, top, y(9));
+        vlak(x0 + 99, x0 + 100, top + Math.round(helling * 100), y(9));
+      }
+      const breed = sjabloon('kop-zwart', lijnafstand).breedte;
+      stempel('kop-zwart', 700, y(5));
+      stempel('kop-zwart', 700 + breed - 1, y(4));
+    },
+  });
+  const gevonden = zoekMetLijnen(beeld)[0];
+  assert.deepEqual(gevonden.filter((kop) => kop.x < 600), [], 'niets in de strepen');
+  assert.deepEqual(gevonden.filter((kop) => kop.x > 600).map((kop) => [kop.stap, kop.soort]), [[5, 'zwart'], [4, 'zwart']]);
+});
+
+// Een smalle open kop op de middelste lijn: te veel van de rand verdwijnt met de lijn voor een
+// gewone treffer. Met een stok eraan en wit binnen de rand telt hij toch.
+function kopOpLijn(metStok) {
+  const { beeld } = bladMetKoppen([], {
+    extra: ({ beeld: blad, verwacht, lijnafstand }) => {
+      const cy = Math.round(verwacht.balken[0].lijnen[0].a + 2 * lijnafstand);
+      const hoek = (-40 * Math.PI) / 180;
+      let rechts = 400;
+      for (let dy = -lijnafstand; dy <= lijnafstand; dy += 1) {
+        for (let dx = -lijnafstand; dx <= lijnafstand; dx += 1) {
+          const u = (dx * Math.cos(hoek) + dy * Math.sin(hoek)) / (0.6 * lijnafstand);
+          const v = (-dx * Math.sin(hoek) + dy * Math.cos(hoek)) / (0.43 * lijnafstand);
+          const r = Math.sqrt(u * u + v * v);
+          if (r > 1 || r < 0.7) continue;
+          blad.pixels[(cy + dy) * blad.breedte + 400 + dx] = 0;
+          if (dy === -3) rechts = Math.max(rechts, 400 + dx);
+        }
+      }
+      if (!metStok) return;
+      for (let x = rechts - 1; x < rechts + 2; x += 1) {
+        for (let y = cy - 70; y <= cy - 2; y += 1) blad.pixels[y * blad.breedte + x] = 0;
+      }
+    },
+  });
+  return zoekMetLijnen(beeld)[0];
+}
+
+test('een halve kop op een lijn telt mee als er een stok aan zit', () => {
+  assert.deepEqual(kopOpLijn(true).map((k) => [k.stap, k.soort]), [[4, 'half']]);
+  assert.deepEqual(kopOpLijn(false), []);
+});
