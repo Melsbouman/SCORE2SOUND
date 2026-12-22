@@ -263,3 +263,40 @@ test('rusten: dezelfde stapel ver van een maatstreep blijft een rust', () => {
   const rusten = eigenBalk(gestapeld, [{ links: 250, rechts: 252 }]);
   assert.ok(rusten.length > 0);
 });
+
+// Een achtste rust waarvan de staart ook onder het bolletje is doorgesneden: wat onder de lijn overblijft, is een korte, dunne voet.
+test('rusten: een achtste rust met een korte losse voet wordt herkend', () => {
+  const rusten = eigenBalk(({ yOp, vlak }) => {
+    vlak(400, 407, yOp(2) + 4, yOp(3) + 4); // bolletje
+    vlak(408, 419, yOp(3), yOp(3) + 4); // arm naar rechtsboven
+    for (let y = yOp(3) - 4; y <= yOp(4) - 3; y += 1) vlak(415, 419, y, y); // bovenkant van de staart
+    vlak(409, 414, yOp(4) + 3, yOp(6) - 2); // losse voet onder de middelste lijn
+  });
+  assert.deepEqual(rusten.map((rust) => rust.soort), ['8']);
+});
+
+// Aan elkaar gegroeide cijfers of een ¢ na een maatstreep: één vorm zo hoog als de balk.
+function hoogTeken({ yOp, vlak }) {
+  const t = sjabloon('rust-kwart', ia);
+  const hoog = yOp(8) - yOp(0) + 1; // uitgerekt tot de hele balk, zo lijkt het nog het meest op een kwartrust
+  for (let y = 0; y < hoog; y += 1) {
+    const rij = Math.floor((y * t.hoogte) / hoog);
+    for (let x = 0; x < t.breedte; x += 1) if (t.pixels[rij * t.breedte + x]) vlak(400 + x, 400 + x, yOp(0) + y, yOp(0) + y);
+  }
+}
+
+test('rusten: een vorm over de hele balk na een maatstreep is geen rust', () => {
+  const rusten = eigenBalk(hoogTeken, [{ links: 384, rechts: 386 }]);
+  assert.deepEqual(rusten.map((rust) => rust.soort), []);
+});
+
+test('rusten: na de laatste maatstreep, vlak voor het eind van de balk, staat geen rust', () => {
+  const teken = ({ stempel, yOp }) => stempel('rust-kwart', 1070, yOp(4)); // de balk loopt tot 1100
+  assert.equal(eigenBalk(teken).length, 1);
+  assert.deepEqual(eigenBalk(teken, [{ links: 1030, rechts: 1032 }]), []);
+});
+
+test('rusten: de smalle haal van een herstellingsteken is geen meermaatsrust', () => {
+  const rusten = eigenBalk(({ yOp, vlak }) => vlak(400, 406, yOp(2), yOp(6)));
+  assert.deepEqual(rusten.filter((rust) => rust.soort === 'meermaats'), []);
+});
