@@ -218,6 +218,15 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       if ((koppen[b] ?? []).some((kop) => Math.abs(x - kop.x) <= ia * 0.6)) return false;
       return !meermaats.some((bar) => bar.links <= vorm.rechts && bar.rechts >= vorm.links);
     });
+    // Cijfers van een maatsoort midden in of aan het eind van de balk staan boven elkaar: elk een halve balk hoog, het
+    // ene tot de middelste lijn en het andere daaronder. Een rust staat nooit zo gestapeld.
+    const halveBalk = (v, boven) => {
+      const x = (v.links + v.rechts) / 2;
+      return Math.abs(v.boven - yOp(boven, x)) <= ia * 0.35 && Math.abs(v.onder - yOp(boven + 4, x)) <= ia * 0.35;
+    };
+    const cijfer = (v) => [0, 4].some((boven) => halveBalk(v, boven) && vormen.some((o) => o !== v && halveBalk(o, 4 - boven)
+      && Math.min(v.rechts, o.rechts) - Math.max(v.links, o.links) >= ia * 0.5));
+    kandidaten = kandidaten.filter((v) => !cijfer(v));
     // Achtste rusten op hun vorm eerst; hun stukken doen verder niet mee.
     const gebruikt = new Set();
     const vrij = vormen.filter((vorm) => vorm.links >= kopEinde && vorm.rechts <= balk.rechts

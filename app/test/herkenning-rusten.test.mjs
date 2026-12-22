@@ -242,3 +242,16 @@ test('rusten: een hoog blokje van een oude meermaatsrust met een wit spleetje bl
   });
   assert.deepEqual(rusten.map((rust) => [rust.soort, rust.aantal]), [['meermaats', 4]]);
 });
+
+test('rusten: een maatsoort na de sleutel (cijfers boven elkaar) is geen rust', () => {
+  const rusten = eigenBalk(({ yOp, vlak }) => {
+    for (const [boven, onder] of [[0, 4], [4, 8]]) { // twee cijfers die op een kwartrust kunnen lijken: een dichte zigzag
+      for (let y = yOp(boven) + 2; y <= yOp(onder) - 2; y += 1) {
+        const t = (y - yOp(boven)) / (yOp(onder) - yOp(boven));
+        const x = 400 + Math.round(8 * Math.abs(((t * 3) % 2) - 1));
+        vlak(x, x + 8, y, y);
+      }
+    }
+  });
+  assert.deepEqual(rusten.map((rust) => rust.soort), []);
+});
