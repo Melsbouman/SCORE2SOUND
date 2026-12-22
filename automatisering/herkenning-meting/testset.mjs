@@ -2,14 +2,15 @@
 // (bladzijden op nummer). De stukken lopen tegelijk, elk in een eigen proces, op hoogstens de helft van de kernen. Per stuk:
 // maten, foute maatduur (zoals maatduur.mjs), lege maten (zonder noot of rust) en noten, zodat "minder fout" doordat er noten
 // wegvallen opvalt. HERK (zie pijplijn.mjs) werkt hier ook.
-// Gebruik: node automatisering/herkenning-meting/testset.mjs <map> [--vorige <json>] [--uit <json>]
+// --stukken meet alleen die namen (vergelijken en totaal ook), --tegelijk zet een lager maximum als er meer op de pc loopt.
+// Gebruik: node automatisering/herkenning-meting/testset.mjs <map> [--vorige <json>] [--uit <json>] [--stukken a,b] [--tegelijk 4]
 import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const GEBRUIK = 'Gebruik: node automatisering/herkenning-meting/testset.mjs <map> [--vorige <json>] [--uit <json>]';
+const GEBRUIK = 'Gebruik: node automatisering/herkenning-meting/testset.mjs <map> [--vorige <json>] [--uit <json>] [--stukken a,b] [--tegelijk 4]';
 export const GETALLEN = ['maten', 'fouteMaten', 'legeMaten', 'noten'];
 
 // Bestandsnamen tot stukken: [{ naam, bladen }], stukken op naam en bladen op bladnummer (p2 voor p10). Andere bestanden
@@ -104,22 +105,28 @@ async function hoofd(argumenten) {
   const opties = {};
   const rest = [];
   for (let i = 0; i < argumenten.length; i += 1) {
-    if (argumenten[i] === '--vorige' || argumenten[i] === '--uit') {
+    if (['--vorige', '--uit', '--stukken', '--tegelijk'].includes(argumenten[i])) {
       if (!argumenten[i + 1]) throw new Error(GEBRUIK);
       opties[argumenten[i].slice(2)] = argumenten[i += 1];
     } else rest.push(argumenten[i]);
   }
   if (rest.length !== 1) throw new Error(GEBRUIK);
   const [map] = rest;
-  const stukken = groepeer(readdirSync(map));
+  const gekozen = opties.stukken?.split(',');
+  const alle = groepeer(readdirSync(map));
+  const onbekend = gekozen?.find((naam) => !alle.some((stuk) => stuk.naam === naam));
+  if (onbekend !== undefined) throw new Error(`Geen stuk met de naam ${onbekend} in ${map}`);
+  const stukken = gekozen ? alle.filter((stuk) => gekozen.includes(stuk.naam)) : alle;
   if (!stukken.length) throw new Error(`Geen <naam>-pN.pgm gevonden in ${map}`);
   // Eerst lezen: --uit mag hetzelfde bestand zijn als --vorige.
-  const vorige = opties.vorige ? JSON.parse(readFileSync(opties.vorige, 'utf8')).stukken : null;
+  let vorige = opties.vorige ? JSON.parse(readFileSync(opties.vorige, 'utf8')).stukken : null;
+  if (vorige && gekozen) vorige = Object.fromEntries(Object.entries(vorige).filter(([naam]) => gekozen.includes(naam)));
   const begin = Date.now();
   const nu = {};
   // De langste stukken eerst, dan staat er aan het eind niet een groot stuk alleen te lopen.
   const wachtrij = [...stukken].sort((a, b) => b.bladen.length - a.bladen.length);
-  const tegelijk = Math.max(1, Math.floor(availableParallelism() / 2));
+  const hoogstens = Math.floor(availableParallelism() / 2);
+  const tegelijk = Math.max(1, Math.min(hoogstens, Number(opties.tegelijk) || hoogstens));
   await Promise.all(Array.from({ length: tegelijk }, async () => {
     for (let stuk = wachtrij.shift(); stuk; stuk = wachtrij.shift()) {
       nu[stuk.naam] = await meetInProces(stuk.bladen.map((bestand) => join(map, bestand)));
