@@ -1,9 +1,10 @@
-# Afspraken voor agents (Codex, Copilot, Hermes en andere uitvoerders)
+# Afspraken voor uitvoerders (Claude 2 en Codex)
 
 Je voert één taak uit, meestal een GitHub-issue. Claude maakt de plannen en controleert je PR. Jij bouwt alleen wat in de taak staat. Hoe een taak van idee tot merge loopt, staat in `automatisering/WERKWIJZE.md`.
 
 ## Hoe je draait
 - **Via het runner-script** (`automatisering/werkpakket.sh`, de gewone route): jij bewerkt alleen de bestanden uit het issue. Draai zelf geen tests, geen git-commando's en geen andere commando's, en open geen PR: het script controleert, commit, pusht, opent de PR en zet de labels. Laat het regeleinde aan het einde van elk bestand staan en verander verder niets.
+- **Codex** maakt alleen ontwerpen in `taken-en-plannen/ontwerp/` en wijzigt nooit code.
 - **Handmatig** (zonder script): lees ook "Voor je begint" en "Voor je de PR opent" hieronder.
 
 ## Voor je begint (handmatig)
@@ -48,11 +49,11 @@ Open daarna een PR naar `main` en laat de merge aan Claude of Mels.
 ## Labels
 De labels op een issue geven de stand aan:
 - `agent-ready`: klaar om op te pakken;
-- `agent-bezig`: een agent werkt eraan (maximaal één per uitvoerder tegelijk);
+- `agent-bezig`: een agent werkt eraan (Claude 2 hoogstens twee tegelijk, Codex één);
 - `agent-review`: PR is open, Claude controleert;
 - `agent-terug`: Claude heeft de PR afgekeurd, de agent past hem aan;
 - `agent-vast`: de agent kon niet verder, de reden staat als comment op het issue;
-- `agent-codex`, `agent-copilot`, `agent-gemini`, `agent-claude`, `agent-hermes`: wie de taak bouwt;
+- `agent-claude` (code) of `agent-codex` (ontwerp): wie de taak doet;
 - `agent-exact` (op de PR): de wijziging komt precies overeen met `## Verwacht`.
 
 Merge nooit zelf en push nooit naar `main`.

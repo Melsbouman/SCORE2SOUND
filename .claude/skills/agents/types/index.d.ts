@@ -9,10 +9,6 @@ export type Geschied = { tijd: number; issue: number; titel: string; uitvoerder:
 export type Lokaal = { bijgewerkt: number; runners: Runner[]; subs: Sub[]; bench: Bench[]; benchBezig: string; geschiedenis: Geschied[] }
 export type Extern = {
   bijgewerkt: string
-  gateway: string
-  model: string
-  hermesRun: boolean
-  hermesDuur: string
   taken: Taak[]
   klaar: Klaar[]
   fout: string

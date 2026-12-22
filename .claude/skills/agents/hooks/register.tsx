@@ -4,7 +4,6 @@ import type { Bench, ClaudeStatus, Extern, Geschied, Klaar, Lokaal, Runner, Sub,
 
 // Een eigen naam, zodat dit paneel niet botst met andere mods die een paneel 'agents' openen.
 const PANE = 'score2sound-agents'
-const HERMES = 'C:/Users/mels1/AppData/Local/hermes/bin/hermes.exe'
 const GH = 'C:/Program Files/GitHub CLI/gh.exe'
 const REPO = 'Melsbouman/SCORE2SOUND'
 // Map waar het runner-script zijn statusbestanden en de geschiedenis neerzet.
@@ -42,17 +41,14 @@ const STAPPEN = ['Plan', 'Wachtrij', 'Uitvoeren', 'Controle', 'PR', 'Review']
 type Uitrusting = 'bril' | 'helm' | 'zwaar' | 'jury' | 'schild' | 'baret' | 'geen'
 
 // De uitvoerders in vaste volgorde, met een eigen kleur en uitrusting voor de krab.
-// De volgorde van het label kiezen is die van werkpakket.sh: codex, copilot, gemini, hermes, claude.
-const UITVOERDERS = ['claude', 'gemini', 'hermes', 'codex', 'copilot']
-const LABEL_VOLGORDE = ['codex', 'copilot', 'gemini', 'hermes', 'claude']
+// De volgorde van het label kiezen is die van werkpakket.sh: claude, codex.
+const UITVOERDERS = ['claude', 'codex']
+const LABEL_VOLGORDE = ['claude', 'codex']
 const INFO: Record<string, { naam: string; kleur: string; uitrusting: Uitrusting; soort: string }> = {
-  claude: { naam: 'Claude-uitvoerder', kleur: '#C8673F', uitrusting: 'baret', soort: 'tweede account' },
-  gemini: { naam: 'Gemini', kleur: '#E0A23B', uitrusting: 'helm', soort: 'API-sleutel' },
-  hermes: { naam: 'Hermes', kleur: '#9B7BE0', uitrusting: 'jury', soort: 'gratis, kleine taken' },
-  codex: { naam: 'Codex', kleur: '#2E9E83', uitrusting: 'zwaar', soort: 'ChatGPT-account' },
-  copilot: { naam: 'Copilot', kleur: '#5B8DEF', uitrusting: 'bril', soort: 'studentenabonnement' },
+  claude: { naam: 'Claude 2', kleur: '#C8673F', uitrusting: 'baret', soort: 'tweede account' },
+  codex: { naam: 'Codex', kleur: '#2E9E83', uitrusting: 'zwaar', soort: 'alleen ontwerp' },
 }
-const info = (u: string) => INFO[u] ?? { naam: u || 'standaard (Codex)', kleur: GRIJS, uitrusting: 'geen' as Uitrusting, soort: '' }
+const info = (u: string) => INFO[u] ?? { naam: u || 'standaard (Claude 2)', kleur: GRIJS, uitrusting: 'geen' as Uitrusting, soort: '' }
 
 // Een taak als stroom door de workflow.
 type Pijp = {
@@ -474,11 +470,10 @@ function rijen(nu: number, claude: ClaudeStatus | null, lokaal: Lokaal | null, e
     } else if (laatste && laatste.resultaat === 'vast') {
       regel = `laatste taak: ${oorzaak(laatste.reden ?? '')} · ${regel}`
     }
-    const extra = u === 'hermes' && extern?.hermesRun ? `geplande run ${extern.hermesDuur}` : ''
     lijst.push({
       sleutel: u,
       naam: i.naam,
-      detail: [model, i.soort, extra].filter(Boolean).join(' · '),
+      detail: [model, i.soort].filter(Boolean).join(' · '),
       kleur: i.kleur,
       uitrusting: i.uitrusting,
       actief: lopend.length > 0,
@@ -508,14 +503,7 @@ function bestandenUit(body: string): string[] {
   return uit
 }
 
-function bouwExtern(status: string, runs: string, issues: string, gesloten: string, prs: string, diag: string): Extern {
-  const gateway = schoon(status.match(/Gateway:\s+(.+)/)?.[1] ?? 'onbekend')
-  const model = schoon(status.match(/Model:\s+(.+)/)?.[1] ?? 'onbekend')
-  const eerste = runs.split('\n').find(l => /\s(running|completed|failed)\s+job=/.test(l)) ?? ''
-  const runStatus = eerste.match(/\s(running|completed|failed)\s+job=/)?.[1] ?? ''
-  const start = eerste.match(/(\d{4}-\d{2}-\d{2}T[\d:.+-]+)/)?.[1] ?? ''
-  const hermesRun = runStatus === 'running'
-
+function bouwExtern(issues: string, gesloten: string, prs: string, diag: string): Extern {
   // Open PR's per issue ("Hoort bij #N" in de beschrijving) met het label agent-exact.
   const prPerIssue = new Map<number, { nummer: number; exact: boolean }>()
   for (const p of (json(prs) ?? []) as { number: number; body: string; labels: { name: string }[] }[]) {
@@ -546,10 +534,6 @@ function bouwExtern(status: string, runs: string, issues: string, gesloten: stri
   const fout = issues ? '' : `GitHub gaf geen antwoord: ${schoon(diag)}`
   return {
     bijgewerkt: new Date().toLocaleTimeString('nl-NL'),
-    gateway,
-    model,
-    hermesRun,
-    hermesDuur: hermesRun && start ? duurTekst(Date.now() - Date.parse(start)) : '',
     taken,
     klaar,
     fout,
@@ -682,12 +666,10 @@ export const register: Register = on => {
       await $.state.set({ plugin: 'agents', key: 'lokaal' } as const, { bijgewerkt: Date.now(), runners, subs, bench, benchBezig, geschiedenis })
     }
 
-    // Trage ronde: GitHub-issues, open PR's en de geplande taak van Hermes.
+    // Trage ronde: GitHub-issues, en open PR's.
     const externVernieuwen = async () => {
       const opties = { timeoutMs: 20000 }
-      const [status, runs, issues, gesloten, prs] = await Promise.allSettled([
-        $.process.run([HERMES, 'status'], opties),
-        $.process.run([HERMES, 'cron', 'runs'], opties),
+      const [issues, gesloten, prs] = await Promise.allSettled([
         $.process.run([GH, 'issue', 'list', '-R', REPO, '--state', 'open', '--limit', '40', '--json', 'number,title,labels,body'], opties),
         $.process.run([GH, 'issue', 'list', '-R', REPO, '--state', 'closed', '--label', 'agent-review', '--limit', '3', '--json', 'number,title'], opties),
         $.process.run([GH, 'pr', 'list', '-R', REPO, '--state', 'open', '--json', 'number,body,labels'], opties),
@@ -700,7 +682,7 @@ export const register: Register = on => {
           : r.value.exitCode !== 0
             ? `exit ${r.value.exitCode}: ${String(r.value.stderr ?? '').slice(0, 160)}`
             : 'ok'
-      await $.state.set({ plugin: 'agents', key: 'extern' } as const, bouwExtern(uitvoer(status), uitvoer(runs), uitvoer(issues), uitvoer(gesloten), uitvoer(prs), reden(issues)))
+      await $.state.set({ plugin: 'agents', key: 'extern' } as const, bouwExtern(uitvoer(issues), uitvoer(gesloten), uitvoer(prs), reden(issues)))
     }
 
     $.clock.after(300, lokaalVernieuwen)

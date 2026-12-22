@@ -15,7 +15,7 @@ Loop dit na en meld in één korte lijst wat ontbreekt. Dit is het enige moment 
 - **Eindtijd:** uit de opdracht. Staat er geen, neem 07:00. De eindcontrole begint 45 minuten eerder (standaard 06:15).
 - **Plan:** een `taken-en-plannen/nacht/SCORE2SOUND-nachtplan-<datum>.md` met werkpakketten, golven (taken in één golf raken nooit dezelfde bestanden) en per pakket wie het doet. Schrijf het plan zelf als Mels alleen wensen geeft.
 - **Werkvoorraad:** `taken-en-plannen/voorraad.md`. Vul hem aan met ideeën uit het plan die niet in de eerste golven passen, en met open punten uit het laatste nachtrapport.
-- **Uitvoerders:** controleer dat de uitvoerder werkt (Codex ingelogd, of Copilot actief) en dat de reserve een OpenRouter-sleutel heeft. Een limiet van ChatGPT of Copilot midden in de nacht vangt de reserve op, maar alleen als die werkt.
+- **Claude 2:** controleer dat de inlog werkt (`bash automatisering/hartslag.sh` meldt een verlopen inlog; hij verloopt ongeveer elke maand). Er is geen reserve: valt Claude 2 weg, dan bouwt Claude 1 zelf verder.
 - **Wakker blijven:** vraag via de ccd_settings-tools om de instelling die de computer wakker houdt aan te zetten (Mels keurt dat goed). Valt de computer in slaap, dan stopt alles.
 - **Rechten:** draai je in een modus die om toestemming vraagt, zeg dat dan. Eén vraag om middernacht blokkeert de hele nacht. Stel auto-modus voor, of de skill `fewer-permission-prompts`.
 - **Schone start:** `git status` op `main`, geen open issues met `agent-bezig`.
@@ -23,7 +23,7 @@ Loop dit na en meld in één korte lijst wat ontbreekt. Dit is het enige moment 
 
 ## 2. De lus
 Herhaal tot de eindcontrole begint:
-1. **Zet een golf klaar.** Schrijf eerst de tests, dan de taken (`automatisering/maak-taak.sh`, met `--verwacht` waar het kan). Verdeel ze met `--voor codex|copilot|hermes` en start direct `bash automatisering/werkpakketten.sh --alle` op de achtergrond, vanuit `C:\SCORE2SOUND`.
+1. **Zet een golf klaar.** Schrijf eerst de tests, dan de taken (`automatisering/maak-taak.sh`, met `--verwacht` waar het kan). Maak ze met `--voor claude` en start direct `bash automatisering/werkpakketten.sh --alle` op de achtergrond, vanuit `C:\SCORE2SOUND`.
 2. **Werk zelf parallel** aan wat te groot of te lastig is voor een agent. Middelgrote taken mogen naar een Claude-subagent (met isolatie in een eigen worktree), maar nooit op bestanden van een lopende golf.
 3. **Beoordeel wat overblijft** met `bash automatisering/review.sh`, zoals `CLAUDE.md` voorschrijft. Het script heeft de fouten er al uitgefilterd en exacte PR's zelf gemerged. Keur af met korte punten en `agent-terug`, of merge.
 4. **Extra controleronde per golf**, omdat er tijd is. Heeft het project een interface:
@@ -43,7 +43,6 @@ Schrap een pakket als het tegen een projectregel ingaat, of als het niet nodig b
 ## 3. Wat niet mag
 - Niet stoppen omdat het plan af is. Alleen de eindtijd, een leeg tegoed of een blokkade die je niet zelf kunt oplossen, stopt de nacht. Schrijf in dat laatste geval het rapport meteen.
 - Geen tests draaien in je eigen werkmap die dezelfde poorten of tijdelijke mappen gebruiken als de runner, terwijl de runner loopt. Tegelijk geven ze willekeurige fouten.
-- Taken voor Hermes (`--voor hermes`) alleen met `--verwacht`, en alleen mergen bij het label `agent-exact`.
 - Geen nieuwe dependencies zonder dat ze in het plan staan, geen tokens of wachtwoorden, niets naar buiten (geen berichten, geen publicatie, geen deploy).
 - Niet pushen naar `main` zonder PR.
 

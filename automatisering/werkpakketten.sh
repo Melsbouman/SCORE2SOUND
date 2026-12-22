@@ -1,32 +1,17 @@
 #!/bin/bash
-
-laatste_poging_na_overzetting() {
-  local issue statusmap
-  statusmap="$HOME/.aiflow-status"
-
-  while read -r issue; do
-    if [[ -f "$statusmap/$issue.overgezet" && ! -f "$statusmap/$issue.laatste" ]]; then
-      gh issue edit "$issue" --remove-label agent-vast --add-label agent-codex --add-label agent-ready
-      gh issue comment "$issue" --body 'Laatste poging. Twee uitvoerders haalden dit niet. Lees de foutmeldingen in de commentaren hierboven, bedenk zelf een andere aanpak en houd je aan de genoemde bestanden.'
-      touch "$statusmap/$issue.laatste"
-    fi
-  done < <(gh issue list --state open --label agent-vast --json number --jq '.[].number')
-}
-
-trap laatste_poging_na_overzetting EXIT
 # Pakt achter elkaar alle taken op (agent-terug eerst, dan agent-ready) tot er niets meer is. Een vastgelopen taak
 # krijgt agent-vast en de wachtrij gaat door; na drie mislukte taken achter elkaar stopt hij.
 # Handig om direct na het klaarzetten van issues te starten, zonder te wachten op de volgende ronde.
 #
 # Gebruik:
-#   bash werkpakketten.sh --alle           elke uitvoerder (Codex, Copilot, Gemini, Claude, Hermes) zijn eigen wachtrij, tegelijk
+#   bash werkpakketten.sh --alle           Claude 2 (AIFLOW_TEGELIJK taken tegelijk, standaard 2) en de ontwerprij van Codex
 #   bash werkpakketten.sh                  een taak tegelijk, één wachtrij voor alles
 #   bash werkpakketten.sh --parallel 3     tot drie taken tegelijk, alleen als ze geen bestanden delen
 #
-# Met --alle werkt elke uitvoerder in een eigen kloon (<kloon>-codex, -copilot, -gemini, -claude, -hermes) en pakt hij alleen de
-# taken met zijn label (agent-codex, agent-copilot, agent-gemini, agent-claude, agent-hermes; zonder label: codex). Taken die een bestand delen
-# met een lopende taak of een open PR wachten tot die klaar is. Een vastgelopen taak houdt de andere wachtrijen niet op.
-# In parallelle modus krijgt elke werker zijn eigen kloon naast de gewone kloon (<kloon>-werker-1, -2, ...).
+# Taken zonder label zijn voor Claude 2. Taken die een bestand delen met een lopende taak of een open PR wachten tot die
+# klaar is. Een vastgelopen taak krijgt agent-vast en is voor Claude 1; er is geen andere uitvoerder als reserve.
+# Kan een uitvoerder niet werken (exitcode 12: inlog verlopen of limiet bereikt), dan stopt zijn wachtrij meteen.
+# In parallelle modus krijgt elke werker zijn eigen kloon (<kloon>-werker-1, -2, ...).
 export PYTHONUTF8=1
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="${AIFLOW_RUNNER:-$DIR/werkpakket.sh}"
@@ -51,48 +36,6 @@ action_opnieuw() { # $1 issue: telt mislukte Actions en zet de taak na drie pogi
   return 1
 }
 
-zet_vast_over() { # Zet vastgelopen taken hooguit één keer over naar een andere uitvoerder.
-  local issues issue bron doel naam marker
-  issues=$("$GH" issue list -R "$R" --state open --label agent-vast --limit 100 --json number,labels 2>/dev/null) || {
-    echo "vastgelopen taken ophalen mislukt" >&2
-    return 1
-  }
-  while read -r issue doel; do
-    [ -n "$issue" ] || continue
-    marker="$STATUS/$issue.overgezet"
-    [ -e "$marker" ] && continue
-    bron="$doel"
-    case "$bron" in
-      codex) doel=copilot; naam=Copilot ;;
-      copilot) doel=codex; naam=Codex ;;
-      gemini) doel=claude; naam=Claude ;;
-      hermes) doel=claude; naam=Claude ;;
-      claude) doel=codex; naam=Codex ;;
-      *) continue ;;
-    esac
-    if ! (set -o noclobber; : > "$marker") 2>/dev/null; then continue; fi
-    if ! "$GH" issue edit "$issue" -R "$R" --remove-label agent-vast --remove-label "agent-$bron" --add-label "agent-$doel" --add-label agent-ready >/dev/null 2>&1; then
-      rm -f "$marker"
-      echo "taak #$issue overzetten naar $naam mislukt" >&2
-      continue
-    fi
-    printf '%s\n' "$doel" > "$marker"
-    if ! "$GH" issue comment "$issue" -R "$R" --body "Overgezet naar $naam na een mislukte poging." >/dev/null 2>&1; then
-      echo "commentaar plaatsen bij overgezette taak #$issue mislukt" >&2
-    fi
-    echo "$doel"
-  done <<EOF
-$(printf '%s' "$issues" | python -I -X utf8 -c '
-import json,sys
-for issue in json.load(sys.stdin):
-    labels={label["name"] for label in issue["labels"]}
-    uitvoerder=next((naam for naam in ("codex","copilot","gemini","hermes","claude") if "agent-"+naam in labels), "")
-    if uitvoerder:
-        print(issue["number"], uitvoerder)
-')
-EOF
-}
-
 kloon_klaar() { # $1 pad: maakt een kloon naast de gewone kloon als die er nog niet is
   [ -d "$1/.git" ] || git clone -q "$(git -C "$KLOON" remote get-url origin)" "$1" || { echo "kloon maken mislukt: $1"; return 1; }
 }
@@ -100,23 +43,16 @@ kloon_klaar() { # $1 pad: maakt een kloon naast de gewone kloon als die er nog n
 if [ "${1:-}" = "--alle" ]; then
   WERK="$(mktemp -d)"
   pids=""
-  for u in codex copilot gemini claude hermes; do
+  for u in claude codex; do
     kloon_klaar "$KLOON-$u" || exit 1
-    AIFLOW_ALLEEN="$u" AIFLOW_KLOON="$KLOON-$u" bash "$0" > "$WERK/$u.log" 2>&1 &
+    N=1; [ "$u" = "claude" ] && N="${AIFLOW_TEGELIJK:-2}"
+    AIFLOW_ALLEEN="$u" AIFLOW_KLOON="$KLOON-$u" bash "$0" --parallel "$N" > "$WERK/$u.log" 2>&1 &
     pids="$pids $!:$u"
   done
   fout=0
   for pu in $pids; do
     wait "${pu%%:*}" || fout=1
     sed "s/^/[${pu#*:}] /" "$WERK/${pu#*:}.log"
-  done
-  while true; do
-    overgezet="$(zet_vast_over)" || { fout=1; break; }
-    [ -n "$overgezet" ] || break
-    for u in $overgezet; do
-      echo "wachtrij $u opnieuw gestart voor een overgezette taak"
-      AIFLOW_ALLEEN="$u" AIFLOW_KLOON="$KLOON-$u" bash "$0" || fout=1
-    done
   done
   exit "$fout"
 fi
@@ -133,7 +69,6 @@ if [ "$N" -le 1 ]; then
     ACTION_MELDING="$(mktemp)"
     AIFLOW_ACTION_MELDING="$ACTION_MELDING" bash "$SCRIPT"
     code=$?
-    if [ -z "${AIFLOW_ALLEEN:-}" ]; then zet_vast_over >/dev/null || true; fi
     if [ "$code" -eq 11 ]; then
       issue=$(cat "$ACTION_MELDING")
       rm -f "$ACTION_MELDING"
@@ -141,13 +76,14 @@ if [ "$N" -le 1 ]; then
       continue
     fi
     rm -f "$ACTION_MELDING"
+    if [ "$code" -eq 12 ]; then echo "gestopt: de uitvoerder kan niet werken, na $aantal afgeronde taak/taken"; exit 12; fi
     if [ "$code" -eq 10 ]; then
       # De labelzoekfunctie van GitHub loopt een paar seconden achter: een taak die net klaar is, kan nog als
       # bezig gelden. Staan er nog taken klaar (voor deze wachtrij), wacht dan even en probeer het opnieuw (hooguit drie keer).
-      over=$("$GH" issue list -R "$R" --state open --limit 100 --json labels 2>/dev/null | ALLEEN="${AIFLOW_ALLEEN:-}" STANDAARD="${AIFLOW_STANDAARD:-codex}" python -I -X utf8 -c "
+      over=$("$GH" issue list -R "$R" --state open --limit 100 --json labels 2>/dev/null | ALLEEN="${AIFLOW_ALLEEN:-}" python -I -X utf8 -c "
 import json,os,sys
-alleen=os.environ['ALLEEN']; standaard=os.environ['STANDAARD']
-def wie(n): return next((u for u in ('codex','copilot','gemini','hermes','claude') if 'agent-'+u in n), standaard)
+alleen=os.environ['ALLEEN']
+def wie(n): return 'codex' if 'agent-codex' in n else 'claude'
 issues=[{l['name'] for l in i['labels']} for i in json.load(sys.stdin)]
 print(sum(1 for n in issues if n & {'agent-ready','agent-terug'} and (not alleen or wie(n)==alleen)))" 2>/dev/null)
       if [ "${over:-0}" != "0" ] && [ "$pogingen" -lt 3 ]; then pogingen=$((pogingen + 1)); sleep 20; continue; fi
@@ -169,8 +105,9 @@ fi
 kies() {
   "$GH" issue list -R "$R" --state open --limit 50 --json number,body,labels > "$WERK/issues.json"
   "$GH" pr list -R "$R" --state open --json body,files > "$WERK/prs.json"
-  python -I -X utf8 -c "
-import json,re,sys
+  ALLEEN="${AIFLOW_ALLEEN:-}" GEDAAN="$GEDAAN" python -I -X utf8 -c "
+import json,os,re,sys
+alleen=os.environ['ALLEEN']; gedaan=os.environ['GEDAAN'].split()
 n=int(sys.argv[1])
 issues=json.load(open(sys.argv[2],encoding='utf-8'))
 prs=json.load(open(sys.argv[3],encoding='utf-8'))
@@ -181,10 +118,10 @@ def bestanden(body):
         if inn and r.startswith('- '+chr(96)) and r.count(chr(96))>=2: out.append(r.split(chr(96))[1].split(' ')[0])
     return set(out)
 def labels(i): return {l['name'] for l in i['labels']}
-if any('agent-bezig' in labels(i) for i in issues): sys.exit(0)
-kandidaten=[i for i in issues if labels(i) & {'agent-terug','agent-ready'}]
+def wie(i): return 'codex' if 'agent-codex' in labels(i) else 'claude'
+kandidaten=[i for i in issues if labels(i) & {'agent-terug','agent-ready'} and 'agent-bezig' not in labels(i) and str(i['number']) not in gedaan and (not alleen or wie(i)==alleen)]
 kandidaten.sort(key=lambda i:(0 if 'agent-terug' in labels(i) else 1, i['number']))
-gekozen=[]; bezet=set()
+gekozen=[]; bezet=set().union(*(bestanden(i['body']) for i in issues if 'agent-bezig' in labels(i)))
 for i in kandidaten:
     f=bestanden(i['body'])
     if not f: continue
@@ -202,10 +139,13 @@ print(' '.join(str(x) for x in gekozen))
 
 WERK="$(mktemp -d)"
 ronde=0
+achterElkaar=0
+vastgelopen=0
+GEDAAN="" # taken van deze ronde(s): GitHub loopt soms even achter en zou ze nog als klaarstaand tonen
 while true; do
   ronde=$((ronde + 1))
   KEUZE=$(kies)
-  if [ -z "$KEUZE" ]; then echo "klaar: $aantal taak/taken afgerond in $((ronde - 1)) ronde(s)"; exit 0; fi
+  if [ -z "$KEUZE" ]; then echo "klaar: $aantal taak/taken afgerond, $vastgelopen vastgelopen, in $((ronde - 1)) ronde(s)"; [ "$vastgelopen" -eq 0 ]; exit $?; fi
   echo "ronde $ronde: taken $KEUZE tegelijk"
   k=0; pids=""
   for nr in $KEUZE; do
@@ -215,18 +155,21 @@ while true; do
     AIFLOW_ISSUE="$nr" AIFLOW_KLOON="$KL" AIFLOW_ACTION_MELDING="$WERK/action-$nr" bash "$SCRIPT" > "$WERK/werker-$nr.log" 2>&1 &
     pids="$pids $!:$nr"
   done
-  fout=0
+  gestopt=""
   for pn in $pids; do
     pid="${pn%%:*}"; nr="${pn#*:}"
     wait "$pid"; code=$?
     sed "s/^/#$nr: /" "$WERK/werker-$nr.log"
     if [ "$code" -eq 0 ]; then
-      aantal=$((aantal + 1))
+      aantal=$((aantal + 1)); achterElkaar=0; GEDAAN="$GEDAAN $nr"
     elif [ "$code" -eq 11 ]; then
-      action_opnieuw "$nr" || true
+      action_opnieuw "$nr" || vastgelopen=$((vastgelopen + 1))
+    elif [ "$code" -eq 12 ]; then
+      gestopt=ja
     else
-      fout=1
+      vastgelopen=$((vastgelopen + 1)); achterElkaar=$((achterElkaar + 1)); GEDAAN="$GEDAAN $nr"
     fi
   done
-  if [ "$fout" -ne 0 ]; then echo "gestopt: minstens een taak liep vast na $aantal afgeronde taak/taken"; exit 1; fi
+  if [ -n "$gestopt" ]; then echo "gestopt: de uitvoerder kan niet werken, na $aantal afgeronde taak/taken"; exit 12; fi
+  if [ "$achterElkaar" -ge 3 ]; then echo "gestopt: drie taken achter elkaar liepen vast, na $aantal afgeronde taak/taken"; exit 1; fi
 done

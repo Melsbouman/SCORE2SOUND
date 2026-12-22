@@ -2,66 +2,37 @@
 # SCORE2SOUND-runner. Het script doet alle vaste stappen (issue claimen, branch, controles,
 # commit, push, PR, labels); het model bewerkt alleen de bestanden uit het issue.
 # Gebruik: met de hand of via werkpakketten.sh; later eventueel elke 15 minuten met de Windows Taakplanner.
-# Exitcode 0 = taak afgerond, 1 = vastgelopen, 10 = niets te doen.
+# Exitcode 0 = taak afgerond, 1 = vastgelopen, 10 = niets te doen, 11 = Action faalt,
+# 12 = de uitvoerder kan niet werken (inlog verlopen of limiet bereikt); de taak blijft dan klaarstaan.
 # Instellingen via omgevingsvariabelen: AIFLOW_ALLEEN (alleen de wachtrij van één uitvoerder), AIFLOW_UITVOERDER,
-# AIFLOW_CODEX_MODEL, AIFLOW_COPILOT_MODEL, AIFLOW_CLAUDE_MODEL, AIFLOW_HERMES_MODEL, AIFLOW_FALLBACK_MODEL, AIFLOW_KLOON
-# en AIFLOW_STATUS.
+# AIFLOW_CLAUDE_MODEL, AIFLOW_CODEX_MODEL, AIFLOW_KLOON en AIFLOW_STATUS.
 set -u
 export PYTHONUTF8=1
 
 GH="${GH:-/c/Program Files/GitHub CLI/gh.exe}"
-# Hermes is als programma geïnstalleerd in AppData\Local\hermes; die map heeft niets met de map automatisering te maken.
-HERMES="${HERMES:-$LOCALAPPDATA/hermes/bin/hermes.exe}"
-HERMES_LOG="${HERMES_LOG:-$LOCALAPPDATA/hermes/logs/agent.log}"
 R="${AIFLOW_REPO:-Melsbouman/SCORE2SOUND}"
 KLOON="${AIFLOW_KLOON:-/c/Users/mels1/SCORE2SOUND-agent}"
 
-# Vijf uitvoerders. Claude kiest per taak wie hem krijgt, met een label op het issue:
-#   agent-codex    het Codex-programma met het ChatGPT-account (bouwer)
-#   agent-copilot  het Copilot-programma met het studentenabonnement (bouwer)
-#   agent-gemini   de Gemini CLI met een API-sleutel (bouwer, licht model)
-#   agent-claude   Claude Code met het tweede account (Pro), in een eigen configuratiemap (bouwer voor lastige taken)
-#   agent-hermes   Hermes via OpenRouter, voor kleine achtergrondtaken (gratis model)
-# Zonder label krijgt AIFLOW_STANDAARD (codex) de taak. AIFLOW_UITVOERDER dwingt een uitvoerder af, ook boven het label.
+# Twee uitvoerders, gekozen met een label op het issue:
+#   agent-claude   Claude 2: Claude Code met het tweede account, in een eigen configuratiemap. Bouwt alle code.
+#   agent-codex    Codex: alleen ontwerpen in de map ONTWERPMAP, nooit code.
+# Zonder label krijgt Claude 2 de taak. Er is geen reserve: loopt een taak vast, dan is hij voor Claude 1.
+# AIFLOW_UITVOERDER dwingt een uitvoerder af, ook boven het label.
+ONTWERPMAP="taken-en-plannen/ontwerp/"
 standaard_model() {
   case "$1" in
-    codex) echo "${AIFLOW_CODEX_MODEL:-gpt-6-luna}" ;; # goedkoop model voor kleine taken (Codex-lijst: "fast and affordable")
-    copilot) echo "${AIFLOW_COPILOT_MODEL:-auto}" ;;
-    gemini) echo "${AIFLOW_GEMINI_MODEL:-gemini-flash-lite-latest}" ;;
     claude) echo "${AIFLOW_CLAUDE_MODEL:-sonnet}" ;;
-    hermes) echo "${AIFLOW_HERMES_MODEL:-cohere/north-mini-code:free}" ;;
+    codex) echo "${AIFLOW_CODEX_MODEL:-standaard}" ;; # standaard = het model uit ~/.codex/config.toml
   esac
 }
-standaard_provider() {
-  case "$1" in
-    codex) echo "codex-programma" ;;
-    copilot) echo "copilot-programma" ;;
-    gemini) echo "gemini-programma" ;;
-    claude) echo "claude-programma" ;;
-    hermes) echo "${AIFLOW_HERMES_PROVIDER:-openrouter}" ;;
-  esac
-}
-# Wie het overneemt als een uitvoerder niets heeft gewijzigd (limiet op, abonnement nog niet actief, model faalt).
-# "hermes-reserve" is Hermes met het reserve-model; leeg AIFLOW_FALLBACK_MODEL= slaat die stap over.
-# Claude (Pro) is de eerste reserve voor de bouwers; zelf valt hij terug op Codex en Gemini.
-reserves() {
-  case "$1" in
-    codex) echo "claude copilot hermes-reserve" ;;
-    copilot) echo "claude codex hermes-reserve" ;;
-    gemini) echo "claude copilot codex hermes-reserve" ;;
-    claude) echo "codex gemini hermes-reserve" ;;
-    hermes) echo "hermes-reserve" ;;
-  esac
-}
-UITVOERDER="${AIFLOW_UITVOERDER:-${AIFLOW_ALLEEN:-${AIFLOW_STANDAARD:-codex}}}"
+UITVOERDER="${AIFLOW_UITVOERDER:-${AIFLOW_ALLEEN:-claude}}"
 case "$UITVOERDER" in
-  codex|copilot|gemini|claude|hermes) ;;
-  *) echo "onbekende uitvoerder: $UITVOERDER (kies codex, copilot, gemini, claude of hermes)" >&2; exit 1 ;;
+  claude|codex) ;;
+  *) echo "onbekende uitvoerder: $UITVOERDER (kies claude of codex)" >&2; exit 1 ;;
 esac
 MODEL="$(standaard_model "$UITVOERDER")"
-PROVIDER="$(standaard_provider "$UITVOERDER")"
-FALLBACK_MODEL="${AIFLOW_FALLBACK_MODEL-cohere/north-mini-code:free}"
-FALLBACK_PROVIDER="${AIFLOW_FALLBACK_PROVIDER:-openrouter}"
+PROVIDER="$UITVOERDER-programma"
+
 # Statusbestand voor het paneel (de mod Agents leest deze map).
 STATUS="${AIFLOW_STATUS:-$HOME/.aiflow-status}"
 mkdir -p "$STATUS"
@@ -80,10 +51,9 @@ import json,os,time
 print(json.dumps({'agent':os.environ['AG'],'status':os.environ['ST'],'taak':os.environ['TK'],'model':os.environ['MD'],'start':int(os.environ['BEGIN']),'bijgewerkt':int(time.time()),'voortgang':float(os.environ['VG']),'fase':os.environ['FS']}))" > "$STATUS/$UITVOERDER${AIFLOW_ISSUE:+-$AIFLOW_ISSUE}.json" 2>/dev/null
 }
 # Voegt een regel toe aan de geschiedenis (voor het paneel): wie deed welke taak, hoe lang en met welk resultaat.
-UITV_GEBRUIKT=""
 historie() { # $1 = resultaat, $2 = reden (alleen bij vast; het paneel toont die)
   [ -n "${ISSUE:-}" ] || return 0
-  HIS="$1" RD="${2:-}" IS="$ISSUE" TT="${TITEL:-}" UV="${UITV_GEBRUIKT:-$UITVOERDER}" MD="$MODEL" SC="$(( $(date +%s) - START ))" MO="${MODUS:-}" TI="${TOK_IN:-0}" TU="${TOK_UIT:-0}" PYTHONUTF8=1 python -I -X utf8 -c "
+  HIS="$1" RD="${2:-}" IS="$ISSUE" TT="${TITEL:-}" UV="$UITVOERDER" MD="$MODEL" SC="$(( $(date +%s) - START ))" MO="${MODUS:-}" TI="${TOK_IN:-0}" TU="${TOK_UIT:-0}" PYTHONUTF8=1 python -I -X utf8 -c "
 import json,os,time
 print(json.dumps({'tijd':int(time.time()),'issue':int(os.environ['IS']),'titel':os.environ['TT'],'uitvoerder':os.environ['UV'],'model':os.environ['MD'],'seconden':int(os.environ['SC']),'resultaat':os.environ['HIS'],'reden':os.environ['RD'][:300],'modus':os.environ['MO'],'tokens_in':int(os.environ['TI']),'tokens_uit':int(os.environ['TU'])},ensure_ascii=False))" >> "$STATUS/geschiedenis.jsonl" 2>/dev/null
 }
@@ -94,6 +64,16 @@ status_einde() {
   rm -rf "$WERK"
 }
 trap status_einde EXIT
+
+# De uitvoerder kan niet werken (inlog verlopen, limiet bereikt). Dat ligt niet aan de taak: die gaat terug in de rij
+# en de wachtrij stopt. De reden staat in $STATUS/<uitvoerder>.stop, zodat hartslag.sh hem kan melden.
+uitvoerder_weg() { # $1 = reden
+  printf '%s\n' "$1" > "$STATUS/$UITVOERDER.stop"
+  if [ "$MODUS" = "terug" ]; then zet_labels "$ISSUE" agent-terug; else zet_labels "$ISSUE" agent-ready; fi
+  LAATSTE="$UITVOERDER kan niet werken: $1"
+  log "$LAATSTE; #$ISSUE blijft klaarstaan"
+  exit 12
+}
 
 # Haalt een veld uit JSON op stdin met een klein pythonprogramma (geen jq nodig).
 py() { python -I -X utf8 -c "$1"; }
@@ -122,17 +102,17 @@ if [ -n "${AIFLOW_ISSUE:-}" ]; then
   ISSUE="$AIFLOW_ISSUE"
   "$GH" issue view "$ISSUE" -R "$R" --json labels --jq '[.labels[].name] | index("agent-terug") != null' 2>/dev/null | grep -q true && MODUS="terug"
 else
-  # Elke uitvoerder heeft een eigen wachtrij (AIFLOW_ALLEEN=codex, copilot of hermes); zonder AIFLOW_ALLEEN is er
+  # Elke uitvoerder heeft een eigen wachtrij (AIFLOW_ALLEEN=claude of codex); zonder AIFLOW_ALLEEN is er
   # één wachtrij voor alles. Per wachtrij werkt er hooguit één taak tegelijk. Een taak die een bestand deelt met een
   # lopende taak of met een open PR van een andere taak wacht, zodat twee agents nooit in hetzelfde bestand werken.
   "$GH" issue list -R "$R" --state open --limit 100 --json number,body,labels > "$WERK/open.json" 2>/dev/null || { log "issues lezen mislukt"; exit 10; }
   "$GH" pr list -R "$R" --state open --json body,files > "$WERK/prs.json" 2>/dev/null || echo '[]' > "$WERK/prs.json"
-  KEUZE=$(ALLEEN="${AIFLOW_ALLEEN:-}" STANDAARD="${AIFLOW_STANDAARD:-codex}" python -I -X utf8 -c "
+  KEUZE=$(ALLEEN="${AIFLOW_ALLEEN:-}" python -I -X utf8 -c "
 import json,os,re,sys
 issues=json.load(open(sys.argv[1],encoding='utf-8')); prs=json.load(open(sys.argv[2],encoding='utf-8'))
-alleen=os.environ['ALLEEN']; standaard=os.environ['STANDAARD']
+alleen=os.environ['ALLEEN']
 def labels(i): return {l['name'] for l in i['labels']}
-def wie(i): return next((u for u in ('codex','copilot','gemini','hermes','claude') if 'agent-'+u in labels(i)), standaard)
+def wie(i): return 'codex' if 'agent-codex' in labels(i) else 'claude'
 def bestanden(body):
     inn=False; out=set()
     for r in (body or '').splitlines():
@@ -192,14 +172,19 @@ for r in sys.stdin.buffer.read().decode('utf-8').splitlines():
     if inn and blok: out.append(r)
 print(chr(10).join(out))" < "$WERK/body.md" | sed '/^$/d' > "$WERK/controle.txt"
 [ -n "$TOEGESTAAN" ] || vast "$ISSUE" "geen bestanden gevonden onder '## Bestanden' in het issue"
-# De uitvoerder van deze taak: het label agent-codex, agent-copilot of agent-hermes.
+# De uitvoerder van deze taak: het label agent-codex of agent-claude (zonder label: claude).
 GEKOZEN=$(py "
 import json,sys
 d=json.loads(sys.stdin.buffer.read().decode('utf-8'))
 namen=[l['name'] for l in d.get('labels',[])]
-print(next((u for u in ('codex','copilot','gemini','hermes','claude') if 'agent-'+u in namen), ''))" < "$WERK/issue.json")
+print('codex' if 'agent-codex' in namen else 'claude')" < "$WERK/issue.json")
 if [ -n "$GEKOZEN" ] && [ -z "${AIFLOW_UITVOERDER:-}" ]; then
-  UITVOERDER="$GEKOZEN"; MODEL="$(standaard_model "$UITVOERDER")"; PROVIDER="$(standaard_provider "$UITVOERDER")"
+  UITVOERDER="$GEKOZEN"; MODEL="$(standaard_model "$UITVOERDER")"; PROVIDER="$UITVOERDER-programma"
+fi
+if [ "$UITVOERDER" = "codex" ]; then
+  for t in $(echo "$TOEGESTAAN" | tr ',' ' '); do
+    case "$t" in "$ONTWERPMAP"*) ;; *) vast "$ISSUE" "Codex ontwerpt alleen, in $ONTWERPMAP; $t hoort bij agent-claude" ;; esac
+  done
 fi
 log "taak #$ISSUE ($MODUS): $TITEL | bestanden: $TOEGESTAAN | $UITVOERDER, model $MODEL"
 
@@ -251,33 +236,13 @@ status_zet bezig "#$ISSUE $TITEL" 0.15 "voorbereiden"
   fi
 } > "$WERK/prompt.txt"
 
-# Roept het model aan: $1 = codex, copilot, gemini, claude of hermes, $2 = model, $3 = provider (alleen voor hermes).
+# Roept het model aan: $1 = claude of codex, $2 = model.
 # Telt daarna de tokens van deze aanroep op bij TOK_IN en TOK_UIT.
 TOK_IN=0; TOK_UIT=0
 voer_uit() {
   rm -f "$WERK/laatste.txt"
-  local begin tokens
-  begin=$(date +%s)
+  local tokens rc=0
   case "$1" in
-    hermes)
-      timeout 900 "$HERMES" -t terminal,file --provider "$3" -m "$2" -z "$(cat "$WERK/prompt.txt")" > "$WERK/agent.out" 2>&1
-      ;;
-    gemini)
-      # De Gemini CLI met een API-sleutel (GEMINI_API_KEY als gebruikersvariabele).
-      [ -n "${GEMINI_API_KEY:-}" ] || export GEMINI_API_KEY="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('GEMINI_API_KEY','User')" | tr -d '
-')"
-      local geminimodel=""
-      [ "$2" = "standaard" ] || geminimodel="-m $2"
-      timeout 900 gemini -p "$(cat "$WERK/prompt.txt")" --approval-mode yolo $geminimodel > "$WERK/agent.out" 2>&1
-      ;;
-    copilot)
-      # Het Copilot-programma via node, zodat een opdracht van meerdere regels heel blijft aankomen.
-      export GH_TOKEN="${GH_TOKEN:-$("$GH" auth token)}"
-      local copilot_js modelarg=""
-      copilot_js="${AIFLOW_COPILOT_JS:-$(npm root -g)/@github/copilot/npm-loader.js}"
-      [ "$2" = "auto" ] || modelarg="--model $2"
-      timeout 900 node "$copilot_js" -p "$(cat "$WERK/prompt.txt")" --no-ask-user --allow-tool=write --deny-tool=shell $modelarg > "$WERK/agent.out" 2>&1
-      ;;
     codex)
       # Het Codex-programma via node, met de inlog van het ChatGPT-account. Zonder shell zocht het naar Kladblok via computer use en
       # veranderde niets; nu mag het de bestanden lezen, en de sandbox (workspace-write) houdt schrijven binnen de kloon.
@@ -285,7 +250,7 @@ voer_uit() {
       local codex_js modelarg=()
       codex_js="${AIFLOW_CODEX_JS:-$(npm root -g)/@openai/codex/bin/codex.js}"
       [ "$2" = "standaard" ] || modelarg=(-m "$2")
-      timeout 900 node "$codex_js" exec --ephemeral --json --color never -s workspace-write "${modelarg[@]}" -o "$WERK/laatste.txt" - < "$WERK/prompt.txt" > "$WERK/agent.out" 2>&1
+      timeout 900 node "$codex_js" exec --ephemeral --json --color never -s workspace-write "${modelarg[@]}" -o "$WERK/laatste.txt" - < "$WERK/prompt.txt" > "$WERK/agent.out" 2>&1 || rc=$?
       ;;
     claude)
       # Claude Code met het tweede account (Pro). De inlog staat in een eigen configuratiemap (AIFLOW_CLAUDE_MAP), los van
@@ -302,7 +267,7 @@ voer_uit() {
           --no-session-persistence \
           --append-system-prompt "Je bent een uitvoerder (agent-claude) die via automatisering/werkpakket.sh draait. CLAUDE.md is geschreven voor de plannende Claude en geldt niet voor jou: volg AGENTS.md en de taak. Bewerk alleen de bestanden uit de taak en draai geen commando's; het script controleert, commit en opent de PR." \
           < "$WERK/prompt.txt"
-      ) > "$WERK/agent.out" 2>&1
+      ) > "$WERK/agent.out" 2>&1 || rc=$?
       # Het eindantwoord apart, voor de melding als er niets veranderde (bijvoorbeeld "usage limit reached").
       python -I -X utf8 "$DIR/tokens.py" claude-tekst "$WERK/agent.out" > "$WERK/laatste.txt" 2>/dev/null || rm -f "$WERK/laatste.txt"
       ;;
@@ -311,37 +276,23 @@ voer_uit() {
     log "het model maakte zelf een commit; die wordt weer een losse wijziging"
     git reset -q --soft "$BASIS_HEAD"
   fi
-  if [ "$1" = "hermes" ]; then
-    tokens=$(python -I -X utf8 "$DIR/tokens.py" hermes "$HERMES_LOG" "$begin" "$2" 2>/dev/null)
-  else
-    tokens=$(python -I -X utf8 "$DIR/tokens.py" "$1" "$WERK/agent.out" 2>/dev/null)
-  fi
+  tokens=$(python -I -X utf8 "$DIR/tokens.py" "$1" "$WERK/agent.out" 2>/dev/null)
   case "$tokens" in
     *[0-9]\ [0-9]*) TOK_IN=$(( TOK_IN + ${tokens%% *} )); TOK_UIT=$(( TOK_UIT + ${tokens#* } )) ;;
   esac
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$STATUS/$1.stop"
+  elif grep -qiE 'failed to authenticate|authentication_error|not logged in|run .?(claude auth login|/login)|login (expired|reached)|401 unauthorized' "$WERK/agent.out"; then
+    uitvoerder_weg "inlog verlopen"
+  elif grep -qiE '(usage|session|weekly|rate|[0-9]-hour) limit|hit your limit|rate_limit_error' "$WERK/agent.out"; then
+    uitvoerder_weg "gebruikslimiet bereikt"
+  fi
 }
 
 status_zet bezig "#$ISSUE $TITEL" 0.3 "model werkt"
 # Wie het werk doet; de herstelrondes gaan naar dezelfde uitvoerder.
-AAN=("$UITVOERDER" "$MODEL" "$PROVIDER")
+AAN=("$UITVOERDER" "$MODEL")
 voer_uit "${AAN[@]}"
-# Reserve: heeft het model niets gewijzigd (limiet op, abonnement nog niet actief), dan neemt de volgende het over.
-for res in $(reserves "$UITVOERDER"); do
-  [ -z "$(git status --porcelain)" ] || break
-  if [ "$res" = "hermes-reserve" ]; then
-    [ -n "$FALLBACK_MODEL" ] || continue
-    log "niets gewijzigd, nieuwe poging met Hermes ($FALLBACK_PROVIDER, $FALLBACK_MODEL)"
-    status_zet bezig "#$ISSUE $TITEL" 0.4 "reserve-model werkt"
-    MODEL="$FALLBACK_MODEL"; PROVIDER="$FALLBACK_PROVIDER (via hermes)"; UITV_GEBRUIKT="hermes"
-    AAN=(hermes "$FALLBACK_MODEL" "$FALLBACK_PROVIDER")
-  else
-    log "niets gewijzigd, nieuwe poging met $res"
-    status_zet bezig "#$ISSUE $TITEL" 0.35 "reserve werkt"
-    MODEL="$(standaard_model "$res")"; PROVIDER="$(standaard_provider "$res")"; UITV_GEBRUIKT="$res"
-    AAN=("$res" "$MODEL" "$PROVIDER")
-  fi
-  voer_uit "${AAN[@]}"
-done
 log "model klaar na $(( $(date +%s) - START )) s"
 
 # 4. Controleren wat er echt is veranderd (niet wat het model zegt), met herstelrondes door het script.

@@ -78,8 +78,8 @@ Vergelijkt systemen en maten per regel van de gerenderde notatie met de bron en 
 ## Mooiere opmaak
 Een titelblok zoals de uitgevers het doen (titel gecentreerd, instrument links, componist rechts), een rustiger notenlettertype, ruimere afstanden, de pagina als papier met marges. Dit verbetert de weergave.
 
-## Agentworkflow: Claude plant, Codex, Copilot en Hermes bouwen
-Claude plant, Codex schrijft logica en tests, Copilot doet interface, Hermes doet kleine vaste teksten. Een script controleert. Dit verdeelt het werk efficiënt.
+## Agentworkflow: twee Claudes
+Sinds 22 december 2026: Claude 1 plant, bouwt mee en controleert; Claude 2 (tweede account) bouwt taken; Codex maakt alleen ontwerpen. Copilot, Gemini en Hermes doen niet meer mee. Minder overdracht en minder vastgelopen taken. Een script controleert.
 
 ## Accounts met uitnodigingscode
 Er zijn accounts, maar ze worden aangeboden via een uitnodigingscode. Dit controleert de toegang.
