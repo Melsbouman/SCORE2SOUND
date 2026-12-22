@@ -108,3 +108,13 @@ test('lijnen weghalen: een lijn die golft rond de rechte lijn uit het raster ver
   const schoon = verwijderLijnen(beeld, raster, schaal);
   assert.equal(schoon.pixels.reduce((som, p) => som + p, 0), 0);
 });
+
+test('lijnen weghalen: een sterker golvende lijn wordt gevolgd in plaats van rechtdoor weggehaald', () => {
+  // Drie pixels uitslag: te ver van de rechte lijn. Zonder het volgen van de lijn blijven er 350 pixels staan.
+  const beeld = { breedte, hoogte, pixels: new Uint8Array(breedte * hoogte) };
+  for (const y of [30, 40, 50, 60, 70]) {
+    for (let x = 10; x <= 190; x += 1) for (const dy of [0, 1]) beeld.pixels[(y + Math.round(3 * Math.sin(x / 30)) + dy) * breedte + x] = 1;
+  }
+  const over = verwijderLijnen(beeld, raster, schaal).pixels.reduce((som, p) => som + p, 0);
+  assert.ok(over < 200, `${over} pixels over`);
+});

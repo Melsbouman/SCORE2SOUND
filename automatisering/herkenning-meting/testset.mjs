@@ -101,6 +101,22 @@ function meetInProces(paden) {
   });
 }
 
+// Alleen de gekozen stukken (een lijst met komma's), of alles.
+export function kiesStukken(alle, stukken) {
+  if (stukken === undefined) return alle;
+  const gekozen = stukken.split(',');
+  const onbekend = gekozen.find((naam) => !alle.some((stuk) => stuk.naam === naam));
+  if (onbekend !== undefined) throw new Error(`Geen stuk met de naam ${onbekend}`);
+  return alle.filter((stuk) => gekozen.includes(stuk.naam));
+}
+
+// Het aantal processen tegelijk: de helft van de kernen, of minder als dat gevraagd is.
+export function leesTegelijk(waarde, hoogstens) {
+  if (waarde === undefined) return Math.max(1, hoogstens);
+  if (!/^[1-9]\d*$/.test(waarde)) throw new Error(`--tegelijk moet een heel getal vanaf 1 zijn, niet ${waarde}`);
+  return Math.max(1, Math.min(hoogstens, Number(waarde)));
+}
+
 async function hoofd(argumenten) {
   const opties = {};
   const rest = [];
@@ -112,21 +128,17 @@ async function hoofd(argumenten) {
   }
   if (rest.length !== 1) throw new Error(GEBRUIK);
   const [map] = rest;
-  const gekozen = opties.stukken?.split(',');
-  const alle = groepeer(readdirSync(map));
-  const onbekend = gekozen?.find((naam) => !alle.some((stuk) => stuk.naam === naam));
-  if (onbekend !== undefined) throw new Error(`Geen stuk met de naam ${onbekend} in ${map}`);
-  const stukken = gekozen ? alle.filter((stuk) => gekozen.includes(stuk.naam)) : alle;
+  const stukken = kiesStukken(groepeer(readdirSync(map)), opties.stukken);
+  const tegelijk = leesTegelijk(opties.tegelijk, Math.floor(availableParallelism() / 2));
   if (!stukken.length) throw new Error(`Geen <naam>-pN.pgm gevonden in ${map}`);
   // Eerst lezen: --uit mag hetzelfde bestand zijn als --vorige.
-  let vorige = opties.vorige ? JSON.parse(readFileSync(opties.vorige, 'utf8')).stukken : null;
-  if (vorige && gekozen) vorige = Object.fromEntries(Object.entries(vorige).filter(([naam]) => gekozen.includes(naam)));
+  const bewaard = opties.vorige ? JSON.parse(readFileSync(opties.vorige, 'utf8')).stukken : null;
+  const isGekozen = ([naam]) => !opties.stukken || stukken.some((stuk) => stuk.naam === naam);
+  const vorige = bewaard && Object.fromEntries(Object.entries(bewaard).filter(isGekozen));
   const begin = Date.now();
   const nu = {};
   // De langste stukken eerst, dan staat er aan het eind niet een groot stuk alleen te lopen.
   const wachtrij = [...stukken].sort((a, b) => b.bladen.length - a.bladen.length);
-  const hoogstens = Math.floor(availableParallelism() / 2);
-  const tegelijk = Math.max(1, Math.min(hoogstens, Number(opties.tegelijk) || hoogstens));
   await Promise.all(Array.from({ length: tegelijk }, async () => {
     for (let stuk = wachtrij.shift(); stuk; stuk = wachtrij.shift()) {
       nu[stuk.naam] = await meetInProces(stuk.bladen.map((bestand) => join(map, bestand)));
@@ -135,7 +147,9 @@ async function hoofd(argumenten) {
   console.log(tabel(vergelijk(nu, vorige)));
   console.log(`${stukken.length} ${stukken.length === 1 ? 'stuk' : 'stukken'} in ${Math.round((Date.now() - begin) / 1000)} s`);
   if (opties.uit) {
-    const gesorteerd = Object.fromEntries(stukken.map(({ naam }) => [naam, nu[naam]]));
+    // Bij --stukken blijven de uitkomsten van de andere stukken uit --vorige staan.
+    const overige = Object.entries(bewaard ?? {}).filter((stuk) => !isGekozen(stuk));
+    const gesorteerd = Object.fromEntries([...overige, ...stukken.map(({ naam }) => [naam, nu[naam]])].sort(([a], [b]) => (a < b ? -1 : 1)));
     writeFileSync(opties.uit, `${JSON.stringify({ stukken: gesorteerd }, null, 2)}\n`);
   }
   if (Object.values(nu).some((uitkomst) => uitkomst.mislukt)) process.exitCode = 1;

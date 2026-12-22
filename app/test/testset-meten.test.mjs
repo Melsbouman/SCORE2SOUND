@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groepeer, vergelijk, tabel } from '../../automatisering/herkenning-meting/testset.mjs';
+import { groepeer, vergelijk, tabel, kiesStukken, leesTegelijk } from '../../automatisering/herkenning-meting/testset.mjs';
 
 const uitkomst = (maten, fouteMaten, legeMaten = 0, noten = 100) => ({ maten, fouteMaten, legeMaten, noten, overgeslagen: 0 });
 
@@ -37,4 +37,18 @@ test('tabel: verschillen met teken, en een mislukt stuk telt niet mee', () => {
   assert.match(aap, /^aap\s+10\s+2 \(-2\)\s+3 \(\+2\)\s+80 \(-10\)$/);
   assert.match(noot, /^noot\s+mislukt: Error: kapot$/);
   assert.match(totaal, /^totaal\s+10\s+2 \(-2\)/);
+});
+
+test('kiesStukken: alles, een keuze, of een fout bij een onbekende naam', () => {
+  const alle = [{ naam: 'aap' }, { naam: 'mies' }, { naam: 'noot' }];
+  assert.deepEqual(kiesStukken(alle, undefined), alle);
+  assert.deepEqual(kiesStukken(alle, 'noot,aap').map((stuk) => stuk.naam), ['aap', 'noot']);
+  assert.throws(() => kiesStukken(alle, 'aap,nooot'), /nooot/);
+});
+
+test('leesTegelijk: hoogstens het maximum, en een fout bij iets anders dan een heel getal vanaf 1', () => {
+  assert.equal(leesTegelijk(undefined, 10), 10);
+  assert.equal(leesTegelijk('3', 10), 3);
+  assert.equal(leesTegelijk('40', 10), 10);
+  for (const fout of ['0', 'vier', '4x', '-1']) assert.throws(() => leesTegelijk(fout, 10), /--tegelijk/);
 });
