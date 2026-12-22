@@ -1,4 +1,9 @@
 import { vingerafdruk } from './vingerafdruk.mjs';
+import { wijzigDuur } from './duurwijzigen.mjs';
+import {
+  BASISDUREN, bindingen, herstelBindingen, isSchrijfbaar, lengteVan, maatEinde, neemtTijd,
+  ontMaatrust, rustDuren, rustElement, schoonBindingen,
+} from './ritme.mjs';
 export function leesId(id) {
   const delen = id.split('-');
   if (delen[0] !== 'n' || delen.length < 4) return null;
@@ -97,6 +102,21 @@ function kopieMetPlaats(partituur, id) {
   return { kopie, plaats: zoekPlaats(kopie, id) };
 }
 
+// Overgebonden noten zijn een toon: ze veranderen samen van toonhoogte, zoals in MuseScore.
+function zetKetting(partij, noot, toonhoogte) {
+  const paren = bindingen(partij, 0, partij.maten.length - 1);
+  const keten = new Set([noot]);
+  for (const eerste of keten) {
+    for (const [a, b] of paren) {
+      if (a === eerste) keten.add(b);
+      if (b === eerste) keten.add(a);
+    }
+  }
+  for (const lid of keten) lid.toonhoogte = { ...toonhoogte };
+}
+
+const partijVan = (partituur, id) => partituur.partijen.find((partij) => id.startsWith(`n-${partij.id}-`));
+
 export function verschuif(partituur, id, stappen) {
   const { kopie, plaats } = kopieMetPlaats(partituur, id);
   if (!plaats || plaats.element.soort !== 'noot') return kopie;
@@ -114,7 +134,7 @@ export function verschuif(partituur, id, stappen) {
       octaaf -= 1;
     }
   }
-  plaats.element.toonhoogte = { stap: letters[positie], alter: 0, octaaf };
+  zetKetting(partijVan(kopie, id), plaats.element, { stap: letters[positie], alter: 0, octaaf });
   plaats.element.zekerheid = 1;
   return kopie;
 }
@@ -122,45 +142,50 @@ export function verschuif(partituur, id, stappen) {
 export function zetAlter(partituur, id, alter) {
   const { kopie, plaats } = kopieMetPlaats(partituur, id);
   if (!plaats || plaats.element.soort !== 'noot') return kopie;
-  plaats.element.toonhoogte.alter = alter;
+  zetKetting(partijVan(kopie, id), plaats.element, { ...plaats.element.toonhoogte, alter });
   plaats.element.zekerheid = 1;
   return kopie;
 }
 
 export function zetDuur(partituur, id, duur) {
-  const { kopie, plaats } = kopieMetPlaats(partituur, id);
-  if (!plaats) return kopie;
-  if (plaats.element.soort === 'noot') {
-    for (const element of plaats.maat.elementen) {
-      if (element.soort === 'noot' && element.start === plaats.element.start && element.stem === plaats.element.stem) {
-        element.duur = duur;
-      }
-    }
-  } else {
-    plaats.element.duur = duur;
-  }
-  plaats.element.zekerheid = 1;
-  return kopie;
+  const plaats = zoekPlaats(partituur, id);
+  return plaats ? wijzigDuur(partituur, plaats, duur) : structuredClone(partituur);
+}
+
+// Wat een noot of rust houdt als de een de ander vervangt.
+function behoud(element) {
+  return {
+    ...(element.tuplet ? { tuplet: { ...element.tuplet } } : {}),
+    ...(element.fermate ? { fermate: structuredClone(element.fermate) } : {}),
+    ...(element.plek ? { plek: element.plek } : {}),
+  };
+}
+
+// De andere noten van het akkoord; een versieringsnoot hoort daar niet bij.
+function akkoordGenoten(maat, noot) {
+  return maat.elementen.filter((kandidaat) => kandidaat !== noot && kandidaat.soort === 'noot'
+    && !kandidaat.voorslag && kandidaat.start === noot.start && kandidaat.stem === noot.stem);
 }
 
 export function maakRust(partituur, id) {
   const { kopie, plaats } = kopieMetPlaats(partituur, id);
   if (!plaats || plaats.element.soort !== 'noot') return kopie;
-  const { element, maat, elementIndex } = plaats;
-  const andereNoten = maat.elementen.filter((kandidaat, index) => (
-    index !== elementIndex && kandidaat.soort === 'noot'
-    && kandidaat.start === element.start && kandidaat.stem === element.stem
-  ));
-  if (andereNoten.length > 0) {
+  const { element, maat, elementIndex, maatIndex } = plaats;
+  const partij = kopie.partijen.find((kandidaat) => kandidaat.id === plaats.partijId);
+  const paren = bindingen(partij, maatIndex, maatIndex);
+  const andereNoten = akkoordGenoten(maat, element);
+  if (element.voorslag) {
+    maat.elementen.splice(elementIndex, 1);
+  } else if (andereNoten.length > 0) {
     maat.elementen.splice(elementIndex, 1);
     if (!andereNoten.some((noot) => noot.akkoord === false)) andereNoten[0].akkoord = false;
-    return kopie;
+  } else {
+    maat.elementen[elementIndex] = {
+      soort: 'rust', start: element.start, duur: element.duur, stem: element.stem,
+      notenbalk: element.notenbalk, heleMaat: false, zekerheid: 1, ...behoud(element),
+    };
   }
-  maat.elementen[elementIndex] = {
-    soort: 'rust', start: element.start, duur: element.duur, stem: element.stem,
-    notenbalk: element.notenbalk, heleMaat: false, zekerheid: 1,
-    ...(element.plek ? { plek: element.plek } : {}),
-  };
+  herstelBindingen(partij, paren, maatIndex, maatIndex);
   return kopie;
 }
 
@@ -168,12 +193,13 @@ export function maakNoot(partituur, id, toonhoogte) {
   const { kopie, plaats } = kopieMetPlaats(partituur, id);
   if (!plaats || plaats.element.soort !== 'rust') return kopie;
   const { element } = plaats;
+  ontMaatrust(kopie.partijen.find((kandidaat) => kandidaat.id === plaats.partijId), plaats.maatIndex);
   plaats.maat.elementen[plaats.elementIndex] = {
     soort: 'noot', start: element.start, duur: element.duur, stem: element.stem,
     notenbalk: element.notenbalk, toonhoogte, akkoord: false,
     overbinding: { begin: false, eind: false }, articulaties: [],
     legato: { begin: false, eind: false }, versiering: null, zekerheid: 1,
-    ...(element.plek ? { plek: element.plek } : {}),
+    ...behoud(element),
   };
   return kopie;
 }
@@ -199,14 +225,31 @@ export function keurMaatGoed(partituur, partijId, maatIndex) {
   return kopie;
 }
 
+// Zet de inhoud van een maat over. In een andere maatsoort kan alleen een lege maat.
+function plakMaat(partij, naarIndex, bron) {
+  const maat = partij.maten[naarIndex];
+  const elementen = structuredClone(bron.elementen);
+  const leeg = elementen.length === 1 && elementen[0].soort === 'rust' && elementen[0].heleMaat;
+  if (lengteVan(maat) !== lengteVan(bron)) {
+    if (!leeg) return false;
+    elementen[0].duur = lengteVan(maat);
+  }
+  if (!leeg) ontMaatrust(partij, naarIndex);
+  maat.elementen = elementen;
+  return true;
+}
+
 export function kopieerMaat(partituur, partijId, vanIndex, naarIndex) {
   const partij = partituur.partijen.find((kandidaat) => kandidaat.id === partijId);
   const vanMaat = partij?.maten[vanIndex];
-  const naarMaat = partij?.maten[naarIndex];
-  if (!partij || !vanMaat || !naarMaat) return partituur;
+  if (!vanMaat || !partij.maten[naarIndex]) return partituur;
 
   const nieuw = structuredClone(partituur);
-  nieuw.partijen.find((kandidaat) => kandidaat.id === partijId).maten[naarIndex].elementen = structuredClone(vanMaat.elementen);
+  const doel = nieuw.partijen.find((kandidaat) => kandidaat.id === partijId);
+  const paren = bindingen(doel, naarIndex, naarIndex);
+  if (!plakMaat(doel, naarIndex, vanMaat)) return partituur;
+  herstelBindingen(doel, paren, naarIndex, naarIndex);
+  schoonBindingen(doel, naarIndex, naarIndex);
   return nieuw;
 }
 
@@ -241,7 +284,7 @@ export function zetToonhoogte(partituur, id, toonhoogte) {
   const { kopie } = kopieMetPlaats(partituur, id);
   const element = zoekElement(kopie, id);
   if (element?.soort === 'noot') {
-    element.toonhoogte = { ...toonhoogte };
+    zetKetting(partijVan(kopie, id), element, toonhoogte);
     element.zekerheid = 1;
   }
   return kopie;
@@ -261,7 +304,7 @@ export function verschuifHalvetoon(partituur, id, richting) {
     ? [['C', 0], ['C', 1], ['D', 0], ['D', 1], ['E', 0], ['F', 0], ['F', 1], ['G', 0], ['G', 1], ['A', 0], ['A', 1], ['B', 0]]
     : [['C', 0], ['D', -1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['G', -1], ['G', 0], ['A', -1], ['A', 0], ['B', -1], ['B', 0]];
   const [nieuweStap, nieuweAlter] = namen[pc];
-  element.toonhoogte = { stap: nieuweStap, alter: nieuweAlter, octaaf };
+  zetKetting(partijVan(kopie, id), element, { stap: nieuweStap, alter: nieuweAlter, octaaf });
   return kopie;
 }
 export function nootBijLetter(partituur, id, letter) {
@@ -314,15 +357,19 @@ export function nootBijLetter(partituur, id, letter) {
     : 5;
   const toonhoogte = { stap, alter: 0, octaaf };
 
-  partij.maten[maatIndex].elementen[elementIndex] = element.soort === 'noot'
-    ? { ...element, toonhoogte, zekerheid: 1 }
-    : {
-      soort: 'noot', start: element.start, duur: element.duur, stem: element.stem, notenbalk: element.notenbalk,
-      ...(element.plek === undefined ? {} : { plek: element.plek }),
-      toonhoogte, akkoord: false,
-      overbinding: { begin: false, eind: false }, articulaties: [],
-      legato: { begin: false, eind: false }, versiering: null, zekerheid: 1,
-    };
+  if (element.soort === 'rust') ontMaatrust(partij, maatIndex);
+  if (element.soort === 'noot') {
+    zetKetting(partij, element, toonhoogte);
+    element.zekerheid = 1;
+    return kopie;
+  }
+  partij.maten[maatIndex].elementen[elementIndex] = {
+    soort: 'noot', start: element.start, duur: element.duur, stem: element.stem, notenbalk: element.notenbalk,
+    ...behoud(element),
+    toonhoogte, akkoord: false,
+    overbinding: { begin: false, eind: false }, articulaties: [],
+    legato: { begin: false, eind: false }, versiering: null, zekerheid: 1,
+  };
   return kopie;
 }
 
@@ -333,19 +380,18 @@ export function kopieerMaten(partituur, vanBegin, vanEinde, naarBegin) {
     return partituur;
   }
 
-  const bronnen = partituur.partijen.map((partij) => partij.maten
-    .slice(vanBegin, vanEinde + 1)
-    .map((maat) => maat.elementen));
   const resultaat = structuredClone(partituur);
-  for (let partijIndex = 0; partijIndex < resultaat.partijen.length; partijIndex += 1) {
-    const partij = resultaat.partijen[partijIndex];
+  const naarEinde = naarBegin + vanEinde - vanBegin;
+  resultaat.partijen.forEach((partij, partijIndex) => {
+    const paren = bindingen(partij, naarBegin, naarEinde);
     for (let i = 0; i <= vanEinde - vanBegin; i += 1) {
+      const bron = partituur.partijen[partijIndex].maten[vanBegin + i];
       if (!partij.maten[naarBegin + i]) break;
-      if (bronnen[partijIndex][i]) {
-        partij.maten[naarBegin + i].elementen = structuredClone(bronnen[partijIndex][i]);
-      }
+      if (bron) plakMaat(partij, naarBegin + i, bron);
     }
-  }
+    herstelBindingen(partij, paren, naarBegin, naarEinde);
+    schoonBindingen(partij, naarBegin, naarEinde);
+  });
   return resultaat;
 }
 
@@ -388,15 +434,20 @@ export function leegMaten(partituur, van, tot) {
 
   const nieuw = structuredClone(partituur);
   for (const partij of nieuw.partijen) {
+    const paren = bindingen(partij, van, tot);
     for (let index = van; index <= tot; index += 1) {
       const maat = partij.maten[index];
       if (!maat) continue;
+      const lengte = Math.round(lengteVan(maat));
+      // Een opmaat houdt zijn eigen lengte.
+      const einde = maatEinde(maat);
+      const duur = maat.opmaat && einde > 0 && einde < lengte ? einde : lengte;
       maat.elementen = [{
-        soort: 'rust', start: 0,
-        duur: Math.round(maat.maatsoort.teller * 1920 / maat.maatsoort.noemer),
+        soort: 'rust', start: 0, duur,
         stem: 1, notenbalk: 1, heleMaat: true, zekerheid: 1,
       }];
     }
+    herstelBindingen(partij, paren, van, tot);
   }
   return nieuw;
 }
@@ -406,33 +457,65 @@ export function verplaatsNoot(partituur, id, doelId) {
 
   const plaats = leesId(id);
   const doelPlaats = leesId(doelId);
-  if (!plaats || !doelPlaats) return partituur;
+  if (!plaats || !doelPlaats || plaats.partijId !== doelPlaats.partijId) return partituur;
 
-  const partijIndex = partituur.partijen.findIndex((partij) => partij.id === plaats.partijId);
-  const doelPartijIndex = partituur.partijen.findIndex((partij) => partij.id === doelPlaats.partijId);
-  if (partijIndex < 0 || doelPartijIndex < 0 || partijIndex !== doelPartijIndex) return partituur;
-
-  const noot = partituur.partijen[partijIndex].maten[plaats.maatIndex]?.elementen[plaats.elementIndex];
-  const rust = partituur.partijen[doelPartijIndex].maten[doelPlaats.maatIndex]?.elementen[doelPlaats.elementIndex];
+  const nieuw = structuredClone(partituur);
+  const partij = nieuw.partijen.find((kandidaat) => kandidaat.id === plaats.partijId);
+  const bron = partij?.maten[plaats.maatIndex];
+  const doel = partij?.maten[doelPlaats.maatIndex];
+  const noot = bron?.elementen[plaats.elementIndex];
+  const rust = doel?.elementen[doelPlaats.elementIndex];
   if (!noot || !rust) return partituur;
   if (noot.soort !== 'noot' || rust.soort !== 'rust' || noot.duur !== rust.duur) return partituur;
 
-  const nieuw = structuredClone(partituur);
-  nieuw.partijen[doelPartijIndex].maten[doelPlaats.maatIndex].elementen[doelPlaats.elementIndex] = {
+  const paren = bindingen(partij, Math.min(plaats.maatIndex, doelPlaats.maatIndex),
+    Math.max(plaats.maatIndex, doelPlaats.maatIndex));
+  const genoten = akkoordGenoten(bron, noot);
+  const verplaatst = {
     ...structuredClone(noot),
-    start: rust.start,
+    start: rust.start, stem: rust.stem, notenbalk: rust.notenbalk,
+    akkoord: false, overbinding: { begin: false, eind: false },
   };
-  nieuw.partijen[partijIndex].maten[plaats.maatIndex].elementen[plaats.elementIndex] = {
-    soort: 'rust',
-    start: noot.start,
-    duur: noot.duur,
-    stem: noot.stem,
-    notenbalk: noot.notenbalk,
-    heleMaat: false,
-    zekerheid: 1,
-  };
+  delete verplaatst.tuplet;
+  if (rust.tuplet) verplaatst.tuplet = { ...rust.tuplet };
+  ontMaatrust(partij, doelPlaats.maatIndex);
+  doel.elementen[doelPlaats.elementIndex] = verplaatst;
+
+  if (genoten.length > 0) {
+    bron.elementen.splice(bron.elementen.indexOf(noot), 1);
+    if (!genoten.some((ander) => ander.akkoord === false)) genoten[0].akkoord = false;
+  } else {
+    bron.elementen[plaats.elementIndex] = {
+      soort: 'rust',
+      start: noot.start,
+      duur: noot.duur,
+      stem: noot.stem,
+      notenbalk: noot.notenbalk,
+      heleMaat: false,
+      zekerheid: 1,
+      ...(noot.tuplet ? { tuplet: { ...noot.tuplet } } : {}),
+    };
+  }
+  herstelBindingen(partij, paren, Math.min(plaats.maatIndex, doelPlaats.maatIndex),
+    Math.max(plaats.maatIndex, doelPlaats.maatIndex));
   return nieuw;
 }
+
+// Kan een element doormidden? In een triool telt de genoteerde waarde.
+function halveerbaar(element) {
+  if (element.duur < 2 || element.duur % 2 !== 0) return false;
+  const half = element.duur / 2;
+  if (element.tuplet) return BASISDUREN.includes(half * element.tuplet.aantal / element.tuplet.normaal);
+  return isSchrijfbaar(half);
+}
+
+// Houdt begin van een triool op de eerste helft en eind op de tweede.
+function splitsTuplet(eerste, tweede) {
+  if (!eerste.tuplet) return;
+  eerste.tuplet = { ...eerste.tuplet, eind: false };
+  tweede.tuplet = { ...tweede.tuplet, begin: false };
+}
+
 export function splitsRust(partituur, id) {
   const plek = leesId(id);
   if (!plek) return partituur;
@@ -440,16 +523,17 @@ export function splitsRust(partituur, id) {
   if (partijIndex < 0) return partituur;
   const rust = partituur.partijen[partijIndex].maten[plek.maatIndex]?.elementen[plek.elementIndex];
   if (!rust) return partituur;
-  if (rust.soort !== 'rust' || rust.duur < 2 || rust.duur % 2 !== 0) return partituur;
+  const heleRust = rust.heleMaat && rust.duur % 2 === 0 && isSchrijfbaar(rust.duur / 2);
+  if (rust.soort !== 'rust' || !(halveerbaar(rust) || heleRust)) return partituur;
   const kopie = structuredClone(partituur);
-  const elementen = kopie.partijen[partijIndex].maten[plek.maatIndex].elementen;
+  const maat = kopie.partijen[partijIndex].maten[plek.maatIndex];
   const duur = rust.duur;
-  elementen.splice(
-    plek.elementIndex,
-    1,
-    { ...rust, duur: duur / 2, heleMaat: false },
-    { ...rust, start: rust.start + duur / 2, duur: duur / 2, heleMaat: false },
-  );
+  const eerste = { ...structuredClone(rust), duur: duur / 2, heleMaat: false };
+  const tweede = { ...structuredClone(rust), start: rust.start + duur / 2, duur: duur / 2, heleMaat: false };
+  delete tweede.fermate;
+  splitsTuplet(eerste, tweede);
+  maat.elementen.splice(plek.elementIndex, 1, eerste, tweede);
+  delete maat.maatrust;
   return kopie;
 }
 export function splitsNoot(partituur, id) {
@@ -460,24 +544,40 @@ export function splitsNoot(partituur, id) {
   const maatIndex = Number(delen[2]);
   const elementIndex = Number(delen[3]);
   const noot = partituur.partijen[partijIndex]?.maten[maatIndex]?.elementen[elementIndex];
-  if (noot?.soort !== 'noot' || noot.duur < 2 || noot.duur % 2 !== 0) return partituur;
+  if (noot?.soort !== 'noot' || noot.voorslag || !halveerbaar(noot)) return partituur;
 
   const kopie = structuredClone(partituur);
+  const maat = kopie.partijen[partijIndex].maten[maatIndex];
+  const gekozen = maat.elementen[elementIndex];
+  // Een akkoord splitst in zijn geheel.
+  const akkoord = maat.elementen.filter((ander) => ander === gekozen
+    || akkoordGenoten(maat, gekozen).includes(ander));
+  if (akkoord.some((ander) => ander.duur !== gekozen.duur)) return partituur;
+
   const halveDuur = noot.duur / 2;
-  const eerste = {
-    ...structuredClone(noot),
-    duur: halveDuur,
-    overbinding: { begin: true, eind: noot.overbinding.eind },
-  };
-  const tweede = {
-    ...structuredClone(noot),
-    start: noot.start + halveDuur,
-    duur: halveDuur,
-    overbinding: { begin: noot.overbinding.begin, eind: true },
-    versiering: null,
-  };
-  delete tweede.teksten;
-  kopie.partijen[partijIndex].maten[maatIndex].elementen.splice(elementIndex, 1, eerste, tweede);
+  const tweedes = [];
+  const eerstes = akkoord.map((ander) => {
+    const eerste = {
+      ...structuredClone(ander),
+      duur: halveDuur,
+      overbinding: { begin: true, eind: ander.overbinding?.eind ?? false },
+    };
+    const tweede = {
+      ...structuredClone(ander),
+      start: ander.start + halveDuur,
+      duur: halveDuur,
+      overbinding: { begin: ander.overbinding?.begin ?? false, eind: true },
+      versiering: null,
+    };
+    delete tweede.teksten;
+    delete tweede.fermate;
+    splitsTuplet(eerste, tweede);
+    tweedes.push(tweede);
+    return eerste;
+  });
+  const plek = maat.elementen.indexOf(akkoord[0]);
+  maat.elementen = maat.elementen.filter((ander) => !akkoord.includes(ander));
+  maat.elementen.splice(plek, 0, ...eerstes, ...tweedes);
   return kopie;
 }
 export function vulMaatAan(partituur, partijId, maatIndex) {
@@ -485,25 +585,22 @@ export function vulMaatAan(partituur, partijId, maatIndex) {
   const maat = partij?.maten[maatIndex];
   if (!maat) return partituur;
 
-  const maatlengte = maat.maatsoort.teller * 1920 / maat.maatsoort.noemer;
-  const gebeurtenissen = maat.elementen.filter((element) =>
-    (element.soort === 'noot' || element.soort === 'rust') && element.stem === 1
-  );
+  const maatlengte = lengteVan(maat);
+  const gebeurtenissen = maat.elementen.filter((element) => neemtTijd(element) && element.stem === 1);
   const bezet = gebeurtenissen.reduce(
     (grootste, element) => Math.max(grootste, element.start + element.duur),
     0,
   );
   if (bezet >= maatlengte) return partituur;
+  const delen = gebeurtenissen.length === 0 ? [maatlengte] : rustDuren(bezet, maatlengte - bezet);
+  if (!delen) return partituur;
 
   const nieuw = structuredClone(partituur);
-  nieuw.partijen.find((kandidaat) => kandidaat.id === partijId).maten[maatIndex].elementen.push({
-    soort: 'rust',
-    start: bezet,
-    duur: maatlengte - bezet,
-    stem: 1,
-    notenbalk: 1,
-    heleMaat: gebeurtenissen.length === 0,
-    zekerheid: 1,
-  });
+  const elementen = nieuw.partijen.find((kandidaat) => kandidaat.id === partijId).maten[maatIndex].elementen;
+  let start = bezet;
+  for (const duur of delen) {
+    elementen.push({ ...rustElement(start, duur), heleMaat: gebeurtenissen.length === 0 });
+    start += duur;
+  }
   return nieuw;
 }
