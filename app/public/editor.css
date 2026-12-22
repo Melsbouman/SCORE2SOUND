@@ -533,3 +533,17 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
   #weergave > .twijfel.twijfel { margin: 4px 0; padding: 2px 8px; }
   #weergave > .twijfel .knop { min-height: 32px; padding-block: 2px; }
 }
+
+/* Telefoon en tablet staand: in het tabblad Bestand eerst de export, in een vak dat alleen omhoog en omlaag schuift.
+   Open paletten nemen hooguit 30% van de hoogte, zodat de noten in de buurt blijven. */
+@media (max-width: 899px) {
+  .lint__paneel:has(#export) { flex-direction: column; align-items: stretch; max-height: 240px; overflow: hidden auto; }
+  .lint__paneel:has(#export) > .lint__groep { flex: none; min-width: 0; border: 0; }
+  .lint__paneel:has(#export) > .lint__groep:has(> #export) { order: -1; }
+  .lint__paneel #export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .lint__paneel #export > * { margin: 0; min-width: 0; }
+  .lint__paneel #export > p { grid-column: 1 / -1; order: -1; }
+  .lint__paneel #export button.knop { min-height: 40px; padding: 4px 8px; font-size: 0.8125rem; }
+  #paletten > #aanduidingen { max-height: 30vh; overflow-y: auto; }
+  .werkvlak > .lint .onzeker__concept { max-width: 100%; }
+}
