@@ -44,6 +44,19 @@ export function start(app) {
 
   const positie = () => lijst.findIndex((item) => item.maat === huidig);
 
+  // De balk blijft in beeld onder het vaste lint, tenzij er dan te weinig ruimte voor de muziek overblijft.
+  const lint = document.getElementById('lint');
+  function zetVast() {
+    const boven = lint && getComputedStyle(lint).position === 'sticky' ? lint.offsetHeight : 0;
+    const onder = document.getElementById('speler')?.offsetHeight ?? 0;
+    const past = innerHeight - boven - onder - balk.offsetHeight >= 150;
+    balk.style.position = past ? '' : 'static';
+    balk.style.top = `${boven}px`;
+    return past ? boven + balk.offsetHeight : boven;
+  }
+  if (lint && typeof ResizeObserver === 'function') new ResizeObserver(zetVast).observe(lint);
+  addEventListener('resize', zetVast);
+
   function werkBij() {
     const { partituur } = app.stand;
     if (app.stand.project !== project) {
@@ -109,7 +122,12 @@ export function start(app) {
     const kader = notatie.querySelector(`.twijfel-markering[data-maat="${item.maat}"]`);
     if (!kader) return app.meld('naar-maat', { partij: item.partijen[0], maat: item.maat });
     const rustig = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    kader.scrollIntoView({ block: 'center', inline: 'nearest', behavior: rustig ? 'auto' : 'smooth' });
+    // Zelf uitrekenen: de maat moet onder het lint en de balk uitkomen, niet in het midden van het venster erachter.
+    // Even wachten: het lint krijgt na het kiezen van een maat pas later zijn nieuwe hoogte.
+    setTimeout(() => {
+      const nu = notatie.querySelector(`.twijfel-markering[data-maat="${item.maat}"]`) ?? kader;
+      scrollBy({ top: nu.getBoundingClientRect().top - zetVast() - 24, behavior: rustig ? 'auto' : 'smooth' });
+    }, 150);
   }
 
   function ga(richting) {
