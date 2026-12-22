@@ -33,27 +33,33 @@ Berekent het aantal maten waarvan de duur niet klopt met de maatsoort na de voll
 * **Gebruik:** `node automatisering/herkenning-meting/maatduur.mjs <map>/galop-p1.pgm "<map>/sand-p1.pgm+<map>/sand-p2.pgm" [--toon]`
 * **Uitvoer:** Per stuk het aantal maten en het aantal foute maatduren. Met `--toon` worden ook de foute maten en hun inhoud getoond.
 
-### 6. `devils-galop.mjs`
+### 6. `testset.mjs`
+Meet de hele testset in een keer en vergelijkt met een vorige meting. Alle `<naam>-pN.pgm` in de map vormen per naam een stuk; de stukken lopen tegelijk in eigen processen, op hoogstens de helft van de kernen. Een liggende scan wordt eerst rechtop gezet, zoals in `keten.mjs`.
+* **Gebruik:** `node automatisering/herkenning-meting/testset.mjs <map> [--vorige <json>] [--uit <json>]` (zet de uitvoer buiten het repo)
+* **Uitvoer:** Een tabel met per stuk en in totaal de maten, foute maatduren (zoals `maatduur.mjs`), lege maten en noten, met tussen haakjes het verschil met `--vorige`. Let bij minder foute maten ook op de noten en lege maten: fouten kunnen ook verdwijnen doordat er noten wegvallen. `--uit` bewaart de meting als JSON. `HERK` werkt hier ook.
+* **Verschil met de app:** de app vult lege maten met een hele rust voordat hij de maatduur controleert, en meldt daarom minder foute maten.
+
+### 7. `devils-galop.mjs`
 Meet de herkenning op Devils Galop (2nd Cornet): nootkoppen (plek), voortekens bij noten (soort en haakjes) en balkkoppen ten opzichte van de referentie.
 * **Gebruik:** `node automatisering/herkenning-meting/devils-galop.mjs <map>` (met `p1.pgm`, `p2.pgm` en `ref.json` in de map).
 * **Uitvoer:** Resultaten en tellers voor balkkoppen, nootkoppen en voortekens ten opzichte van de referentie.
 
-### 7. `opbouw-devils-galop.mjs`
+### 8. `opbouw-devils-galop.mjs`
 Meet de opbouw tot het muziekmodel op Devils Galop: vergelijkt per maat de noten en rusten van het model naast de referentie, vóór en na de herstelketen, inclusief maatduurmeldingen.
 * **Gebruik:** `node automatisering/herkenning-meting/opbouw-devils-galop.mjs <map> [--toon]`
 * **Uitvoer:** Vergelijking per maat van model en referentie; met `--toon` worden de verschillen per maat gedetailleerd weergegeven.
 
-### 8. `maatsoorten.mjs`
+### 9. `maatsoorten.mjs`
 Toont per stuk waar de maatsoort in het model verandert, en per deel hoeveel maten een maatduur-melding hebben na de herstelketen.
 * **Gebruik:** `node automatisering/herkenning-meting/maatsoorten.mjs "<map>/goth-p1.pgm+<map>/goth-p2.pgm"`
 * **Uitvoer:** Per stuk het aantal maten, en per deel de maatsoort, de eerste maat, het blad en het aantal foute maten.
 
-### 9. `browserbladen.mjs` en `jpeg-grijs.py`
+### 10. `browserbladen.mjs` en `jpeg-grijs.py`
 Haalt de bladzijden uit een pdf zoals de herkenning in de browser ze ziet (op de eigen resolutie van de scan) en schrijft ze als PGM; meet daarna met de andere scripts op die bladen.
 * **Gebruik:** `node automatisering/herkenning-meting/browserbladen.mjs <pdf> <uit-voorvoegsel>` (zet de uitvoer buiten het repo)
 * **Uitvoer:** `<uit-voorvoegsel>1.pgm`, `<uit-voorvoegsel>2.pgm`, ... met de maat in pixels.
 
-### 10. `ankers.mjs`
+### 11. `ankers.mjs`
 Toont per balk het gedrukte maatnummer, de repetitiecijfers in een vierkant of rondje en de hokjes voor een eerste en tweede eind.
 * **Gebruik:** `node automatisering/herkenning-meting/ankers.mjs <map>/galop-p1.pgm ...`
 
