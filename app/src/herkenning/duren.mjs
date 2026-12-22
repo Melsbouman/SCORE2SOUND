@@ -39,6 +39,8 @@ export function maakZoekPunt(kaal, ia) {
         const h = o - b + 1;
         const vulling = gezien.size / (w * h);
         if (w >= ia * 0.2 && w <= ia * 0.7 && h >= ia * 0.2 && h <= ia * 0.7 && vulling >= 0.5 && Math.abs((b + o) / 2 - y) <= ia * 0.3) return true;
+        // Iets dat links van het zoekvak begint hoort bij de noot zelf (de stok, de kop): de punt staat daar verder rechts.
+        if (l < x0) continue;
         return false;
       }
     }
@@ -104,18 +106,35 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
   // niet tot in de eigen kop: de bovenkant van de kop is ook breed).
   const telWaardestrepen = (stokX, eind, stap, tot = ia * 2.5) => {
     let aantal = 0;
-    let inStreep = false;
+    let dikte = 0;
+    let breed = false;
+    let iets = false;
+    // Een streep die aan het eind van het venster nog doorloopt, telt niet: dat is meestal de eigen kop.
     for (let n = 0; n < tot; n += 1) {
       const y = eind - stap * n;
-      let l = stokX;
-      let r = stokX;
+      // Een stok die iets scheef staat ligt op sommige rijen een pixel naast zijn kolom. Daar telt alleen een brede streep.
+      const x = [stokX, stokX - 1, stokX + 1].find((k) => zwart(k, y));
+      let l = x ?? stokX;
+      let r = l;
       while (zwart(l - 1, y) && stokX - l <= ia * 2) l -= 1;
       while (zwart(r + 1, y) && r - stokX <= ia * 2) r += 1;
-      const breed = zwart(stokX, y) && r - l + 1 > ia;
-      if (breed && !inStreep) aantal += 1;
-      inStreep = breed;
+      const lang = x !== undefined && (x === stokX || r - l + 1 > ia) ? r - l + 1 : 0;
+      // Een streep is een stapel rijen van minstens een halve lijnafstand waarvan er een breder is dan een hele. Zo breekt een
+      // wit gaatje op een scan hem niet in tweeën.
+      if (lang > ia * 0.5) {
+        dikte += 1;
+        if (lang > ia) breed = true;
+        continue;
+      }
+      // Een reepje dunner dan een vijfde lijnafstand is geen eigen streep, behalve als er niets anders is.
+      if (breed) {
+        iets = true;
+        if (dikte >= ia * 0.2) aantal += 1;
+      }
+      dikte = 0;
+      breed = false;
     }
-    return aantal;
+    return aantal || (iets ? 1 : 0);
   };
 
   // Hoe ver de buitenste waardestreep van een stok naar links en rechts loopt (om noten onder één streep te groeperen): op de

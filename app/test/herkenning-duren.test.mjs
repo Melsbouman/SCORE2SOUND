@@ -160,3 +160,85 @@ test('duren: een stok van een pixel die tussen twee kolommen wiebelt, wordt gevo
   assert.ok(noten.every((noot) => noot.stok), 'beide noten hebben een stok');
   assert.deepEqual(noten.map((noot) => noot.duur), [240, 240]);
 });
+
+// Een dikke stok die iets voorbij de kop uitsteekt: het zoeken naar de punt begint dan op de stok en moet er voorbij kijken.
+test('duren: een verlengingspunt voorbij de stok wordt gevonden', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const stempel = (naam, ax, ay) => {
+    const t = sjabloon(naam, ia);
+    for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(ax - t.ankerX + x, ay - t.ankerY + y);
+  };
+  const breedteKop = sjabloon('kop-half', ia).breedte;
+  stempel('kop-half', 400, yOp(5));
+  for (let x = 400 + breedteKop - 2; x <= 400 + breedteKop + 4; x += 1) for (let y = yOp(5) - ia * 3.5; y <= yOp(5) - 2; y += 1) zet(x, y);
+  stempel('punt', 400 + breedteKop + 9, yOp(5));
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
+  assert.deepEqual(noten.map((noot) => [noot.duur, Boolean(noot.punt)]), [[1440, true]]);
+});
+
+// Op een scan valt er soms een wit gaatje in een waardestreep, waardoor een rij net korter is dan een lijnafstand. Dat is
+// geen derde streep.
+test('duren: een wit gaatje in een waardestreep telt niet als extra streep', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y, kleur = 0) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = kleur; };
+  const vlak = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) zet(x, y); };
+  const t = sjabloon('kop-zwart', ia);
+  const eind = yOp(7) - Math.round(ia * 3.5);
+  const [a, b] = [300, 360].map((ax) => {
+    for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(ax - t.ankerX + x, yOp(7) - t.ankerY + y);
+    const stokX = ax + t.breedte - 1;
+    vlak(stokX - 1, stokX, eind, yOp(7) - 2);
+    return stokX;
+  });
+  vlak(a - 1, b, eind, eind + 8);
+  vlak(a - 1, b, eind + 13, eind + 21);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const koppen = zoekNootkoppen(kaal, raster, schaal);
+  // Een gaatje van een pixel midden in de bovenste streep, links en rechts van de stokken.
+  for (const x of [a + Math.round(ia * 0.7), b - Math.round(ia * 0.7)]) kaal.pixels[(eind + 4) * kaal.breedte + x] = 0;
+  const [noten] = bepaalDuren(kaal, raster, schaal, koppen);
+  assert.deepEqual(noten.map((noot) => noot.duur), [120, 120]);
+});
+
+// Een stok die iets scheef staat ligt op de rijen van een waardestreep soms een pixel naast zijn kolom: de streep telt dan toch.
+test('duren: een waardestreep naast de kolom van een scheve stok telt mee', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const vlak = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) zet(x, y); };
+  const t = sjabloon('kop-zwart', ia);
+  const eind = yOp(7) - Math.round(ia * 3.5);
+  const [a, b] = [300, 360].map((ax) => {
+    for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(ax - t.ankerX + x, yOp(7) - t.ankerY + y);
+    const stokX = ax + t.breedte - 1;
+    vlak(stokX - 1, stokX, eind, yOp(7) - 2);
+    return stokX;
+  });
+  vlak(a - 1, b, eind, eind + 8);
+  vlak(a - 1, b, eind + 13, eind + 21);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const koppen = zoekNootkoppen(kaal, raster, schaal);
+  const [[, rechts]] = bepaalDuren(kaal, raster, schaal, koppen);
+  // Op de rijen van de onderste streep houdt het zwart een pixel links van de kolom van de rechter stok op.
+  for (let y = eind + 11; y <= eind + 23; y += 1) for (let x = rechts.stok.x; x <= b + 2; x += 1) kaal.pixels[y * kaal.breedte + x] = 0;
+  // Verderop staat de stok juist in de rechterkolom, zodat die kolom de stok blijft.
+  for (let y = eind + 26; y <= eind + 50; y += 1) kaal.pixels[y * kaal.breedte + rechts.stok.x - 1] = 0;
+  const [noten] = bepaalDuren(kaal, raster, schaal, koppen);
+  assert.deepEqual(noten.map((noot) => noot.duur), [120, 120]);
+});
