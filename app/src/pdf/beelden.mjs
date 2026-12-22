@@ -104,10 +104,10 @@ async function leesLosBeeld(pdf, nummer, naam, matrix, vulkleur) {
       return { ...uit, soort: 'jpeg', bytes: data };
     }
     if (rest.length === 1 && rest[0] === 'CCITTFaxDecode') {
-      if (getalIn(parms, 'K', 0) >= 0) return uit;
       const kolommen = getalIn(parms, 'Columns', breedte) || breedte;
       const rijen = getalIn(parms, 'Rows', hoogte) || hoogte;
-      const bron = decodeerG4(data, kolommen, rijen);
+      const bron = decodeerG4(data, kolommen, rijen,
+        { k: getalIn(parms, 'K', 0), uitgelijnd: /\/EncodedByteAlign\s+true/.test(parms) });
       const zwartIs1 = /\/BlackIs1\s+true/.test(parms);
       const pixels = new Uint8Array(breedte * hoogte);
       for (let y = 0; y < hoogte && y < rijen; y += 1) {
