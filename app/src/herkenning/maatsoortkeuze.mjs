@@ -20,6 +20,7 @@ const KOSTEN = {
   eerdereLezing: 0.5, // een andere lezing op dezelfde plek
   bekend: 5, // wisselen zonder lezing, naar een maatsoort die ergens in het stuk gelezen is
   nieuw: 8, // en naar een die nergens gelezen is
+  begin: 1, // beginnen zonder lezing in iets anders dan 4/4
 };
 
 // De lengte van een maat zoals gelezen, of null als die niets zegt (leeg, hele rust, meermaatsrust).
@@ -51,7 +52,7 @@ export function kiesMaatsoorten(maten, grenzen, kosten = KOSTEN) {
   // Wat het kost om bij maat i in toestand s te komen vanuit `van`.
   const overgang = (i, van, s) => {
     const lezingen = perMaat.get(i);
-    const zonder = van === s ? 0 : toestanden.get(s).gelezen ? kosten.bekend : kosten.nieuw;
+    const zonder = van === s ? 0 : i === 0 ? kosten.begin : toestanden.get(s).gelezen ? kosten.bekend : kosten.nieuw;
     if (!lezingen) return zonder;
     let laagste = Infinity;
     let negeren = 0;
