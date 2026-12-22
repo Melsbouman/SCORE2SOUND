@@ -80,6 +80,82 @@ function gatenIn(isZwart, k, minGrootte) {
   return uit;
 }
 
+// Of het zwart in een kader een C of alla breve is, aan de vorm: een dichte boog links, rechts in het midden open met zwart
+// erboven en eronder, en leeg van binnen. Bij alla breve loopt er door het midden een streep die boven en onder de C uitsteekt.
+// Zo maakt het niet uit dat het weghalen van de notenbalklijnen de C in stukken knipt, of hoe dik een lettertype hem tekent.
+// `midden` is de y van de middelste lijn. Geeft { alla, kader (de C zonder streep), isZwart (idem) } of null.
+function zoekC(isZwart, k, midden, ia) {
+  const w = k.rechts - k.links + 1;
+  const h = k.onder - k.boven + 1;
+  if (w < ia || w > ia * 2.2 || h < ia * 1.5 || h > ia * 5) return null;
+  // De streep: kolommen in het midden met (vrijwel) aaneengesloten zwart over bijna de hele hoogte.
+  const streep = new Set();
+  for (let x = k.links + Math.round(w * 0.2); x <= k.rechts - Math.round(w * 0.2); x += 1) {
+    let lengte = 0;
+    let langste = 0;
+    let gat = 0;
+    for (let y = k.boven; y <= k.onder; y += 1) {
+      if (isZwart(x, y)) { lengte += gat + 1; gat = 0; } else { gat += 1; if (gat > ia * 0.15) lengte = 0; }
+      if (lengte > langste) langste = lengte;
+    }
+    if (langste >= Math.max(h * 0.8, ia * 2.3)) streep.add(x);
+  }
+  const alla = streep.size > 0;
+  if (streep.size > ia * 0.5) return null;
+  // Zonder de streep (en de rand ervan) houden we de C over.
+  const inStreep = (x) => streep.has(x) || streep.has(x - 1) || streep.has(x + 1);
+  const zonder = (x, y) => !inStreep(x) && isZwart(x, y);
+  // Is er zwart in de kolommen tussen twee delen (0 tot 1) van de breedte op rij y?
+  const rij = (y, van, tot) => {
+    for (let x = k.links + Math.floor(w * van); x < k.links + Math.ceil(w * tot); x += 1) if (zonder(x, y)) return true;
+    return false;
+  };
+  let boven = k.boven;
+  while (boven < k.onder && !rij(boven, 0, 1)) boven += 1;
+  let onder = k.onder;
+  while (onder > boven && !rij(onder, 0, 1)) onder -= 1;
+  const hoog = onder - boven + 1;
+  if (hoog < ia * 1.5 || hoog > ia * (alla ? 2.8 : 2.6) || Math.abs((boven + onder) / 2 - midden) > ia * 0.45) return null;
+  if (alla ? boven - k.boven + (k.onder - onder) < ia * 0.3 : h > ia * 2.6) return null;
+  // De boog links: in de middelste lijnafstand bijna elke rij zwart.
+  let links = 0;
+  let rijen = 0;
+  for (let y = Math.round(midden - ia * 0.5); y <= Math.round(midden + ia * 0.5); y += 1) {
+    rijen += 1;
+    if (rij(y, 0, 0.3)) links += 1;
+  }
+  if (links < rijen * 0.85) return null;
+  // Rechts open: rond het midden (of net eronder, onder de bol van de bovenste punt) een stuk zonder zwart, met zwart erboven
+  // en eronder.
+  let open = null;
+  let van = null;
+  for (let y = Math.round(midden - ia * 0.5); y <= Math.round(midden + ia * 0.8); y += 1) {
+    if (rij(y, 0.6, 1)) { van = null; continue; }
+    if (van === null) van = y;
+    if (!open || y - van > open.tot - open.van) open = { van, tot: y };
+  }
+  if (!open || open.tot - open.van + 1 < ia * 0.15) return null;
+  let erboven = false;
+  let eronder = false;
+  for (let y = boven; y < open.van; y += 1) erboven ||= rij(y, 0.6, 1);
+  for (let y = open.tot + 1; y <= onder; y += 1) eronder ||= rij(y, 0.6, 1);
+  if (!erboven || !eronder) return null;
+  // Leeg van binnen.
+  let vol = 0;
+  let alle = 0;
+  for (let y = Math.round(midden - ia * 0.3); y <= Math.round(midden + ia * 0.3); y += 1) {
+    for (let x = k.links + Math.floor(w * 0.45); x < k.links + Math.ceil(w * 0.65); x += 1) {
+      if (inStreep(x)) continue;
+      alle += 1;
+      if (isZwart(x, y)) vol += 1;
+    }
+  }
+  if (vol > alle * 0.15) return null;
+  // Een kleine opening (een scan loopt de punten dicht) telt alleen als de vorm verder duidelijk een C is.
+  const krap = open.tot - open.van + 1 < ia * 0.25;
+  return { alla, krap, kader: { links: k.links, rechts: k.rechts, boven, onder }, isZwart: zonder };
+}
+
 // `zw` (het zwart-witbeeld met notenbalklijnen) is niet verplicht; het helpt cijfers die op elkaar lijken uit elkaar te houden.
 // `gevonden` is de uitkomst van vindVormen op `kaal` ({ labels, vormen }), als die er al is.
 // `strepen` (per balk de maatstrepen uit maten.mjs) maakt dat ook een maatsoortwissel midden in de regel gelezen wordt (`wissels`).
@@ -293,6 +369,36 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     uit.voortekening.aantal = voorteken === 'kruis' || aantalTekens === 0 ? aantalTekens : -aantalTekens;
     uit.einde = vorigeRechts + 1;
 
+    // Als de C niet als geheel op het sjabloon lijkt (in stukken geknipt, of een ander lettertype): een C (vier kwart) of een C met een streep erdoor (twee halve), midden op de balk, vanaf vorm `start`. We nemen steeds een
+    // vorm meer van wat er binnen de breedte van een C staat (de C kan in stukken liggen) en houden de vorm die het best op de C
+    // uit het sjabloon lijkt. Midden in de regel (`streng`) moet hij duidelijker lijken. Geeft { maatsoort, rechts } of null.
+    const leesC = (lijst, start, vorige, streng) => {
+      const begin = lijst[start];
+      if (!begin || begin.links - vorige > ia * 2.5) return null;
+      const dichtbij = lijst.slice(start).filter((v) => {
+        const x = (v.links + v.rechts) / 2;
+        return v.rechts <= begin.links + ia * 2.3 && stapVan(v.boven, x) >= -2 && stapVan(v.onder, x) <= 10;
+      });
+      let beste = null;
+      for (let n = 1; n <= Math.min(6, dichtbij.length); n += 1) {
+        const deel = dichtbij.slice(0, n);
+        if (deel[0] !== begin) break;
+        const g = kaderVan(deel);
+        const c = zoekC(bijVormen(deel), g, yOp(4, (g.links + g.rechts) / 2), ia);
+        if (!c) continue;
+        // Een C is open; een gat erin betekent nootkoppen (twee hele noten boven elkaar).
+        const gaten = gatenIn(c.isZwart, c.kader, ia * ia * 0.1);
+        if (gaten.boven || gaten.onder) continue;
+        const score = vergelijkVorm(c.isZwart, c.kader, sjabloon('maat-c', ia));
+        if (score >= (c.krap ? 0.9 : streng ? 0.75 : 0.65) && (!beste || score > beste.score)) beste = { score, alla: c.alla, rechts: g.rechts };
+      }
+      if (!beste) return null;
+      return {
+        maatsoort: beste.alla ? { teller: 2, noemer: 2, symbool: 'alla-breve' } : { teller: 4, noemer: 4, symbool: 'C' },
+        rechts: beste.rechts,
+      };
+    };
+
     // Een maatsoort vanaf vorm `start` in `lijst` (vormen van links naar rechts), binnen tweeënhalve lijnafstand na `vorige`: de
     // eerste vorm met de vormen die erboven of eronder staan (de cijfers delen hun kolommen) of er met een kleine opening naast
     // staan (het tweede cijfer van 16, of een stuk van een C dat het weghalen van de lijnen losknipte). Geeft { maatsoort, rechts }
@@ -421,15 +527,15 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         // Midden in de regel lijkt een hele noot met een boog erover (of twee boven elkaar) op een C; een C is rechts open en
         // heeft dus geen gat, en lijkt minder op een nootkop.
         const gat = () => { const gaten = gatenIn(inGroep, g, ia * ia * 0.1); return gaten.boven || gaten.onder; };
-        const nootLijkend = () => gat() || kopIn(g, gb, go, 0.78);
-        if (best.score >= 0.75 && best.score - tweede.score >= 0.04 && !(streng && best.naam === 'maat-c' && nootLijkend())) {
+        const nootLijkend = () => gat() || (streng && kopIn(g, gb, go, 0.78));
+        if (best.score >= 0.75 && best.score - tweede.score >= 0.04 && !(best.naam === 'maat-c' && nootLijkend())) {
           if (best.naam === 'maat-c') maatsoort = { teller: 4, noemer: 4, symbool: 'C' };
           if (best.naam === 'maat-alla-breve') maatsoort = { teller: 2, noemer: 2, symbool: 'alla-breve' };
         }
       }
       if (maatsoort) return { maatsoort, rechts: g.rechts };
     }
-    return null;
+    return leesC(lijst, start, vorige, streng);
     };
 
     // 3. Maatsoort aan het begin van de balk.
