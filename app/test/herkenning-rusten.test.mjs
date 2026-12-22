@@ -202,7 +202,7 @@ test('rusten: blokjes van vier en twee maten met een hele rust zijn samen één 
 });
 
 // Een lege balk met een g-sleutel, waarop de test zelf tekent.
-function eigenBalk(teken) {
+function eigenBalk(teken, strepen = []) {
   const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
   const lijn0 = verwacht.balken[0].lijnen[0].a;
   const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
@@ -219,7 +219,7 @@ function eigenBalk(teken) {
   const raster = vindBalken(zw, schaal);
   const kaal = verwijderLijnen(zw, raster, schaal);
   const koppen = zoekNootkoppen(kaal, raster, schaal);
-  return zoekRusten(kaal, raster, schaal, { koppen })[0];
+  return zoekRusten(kaal, raster, schaal, { koppen, strepen: [strepen] })[0];
 }
 
 // Een achtste rust uit een oud lettertype waarvan het bolletje op de scan los van de staart staat.
@@ -243,15 +243,23 @@ test('rusten: een hoog blokje van een oude meermaatsrust met een wit spleetje bl
   assert.deepEqual(rusten.map((rust) => [rust.soort, rust.aantal]), [['meermaats', 4]]);
 });
 
-test('rusten: een maatsoort na de sleutel (cijfers boven elkaar) is geen rust', () => {
-  const rusten = eigenBalk(({ yOp, vlak }) => {
-    for (const [boven, onder] of [[0, 4], [4, 8]]) { // twee cijfers die op een kwartrust kunnen lijken: een dichte zigzag
-      for (let y = yOp(boven) + 2; y <= yOp(onder) - 2; y += 1) {
-        const t = (y - yOp(boven)) / (yOp(onder) - yOp(boven));
-        const x = 400 + Math.round(8 * Math.abs(((t * 3) % 2) - 1));
-        vlak(x, x + 8, y, y);
-      }
+// Twee stukken boven elkaar, elk een halve balk hoog, op x = 400: cijfers van een maatsoort, of een rust die in tweeën viel.
+function gestapeld({ yOp, vlak }) {
+  for (const [boven, onder] of [[0, 4], [4, 8]]) { // elk stuk kan op een kwartrust lijken: een dichte zigzag
+    for (let y = yOp(boven) + (boven ? 2 : -4); y <= yOp(onder) + (boven ? 4 : -2); y += 1) {
+      const t = (y - yOp(boven)) / (yOp(onder) - yOp(boven));
+      const x = 400 + Math.round(8 * Math.abs(((t * 3) % 2) - 1));
+      vlak(x, x + 8, y, y);
     }
-  });
+  }
+}
+
+test('rusten: een maatsoort na een maatstreep (cijfers boven elkaar) is geen rust', () => {
+  const rusten = eigenBalk(gestapeld, [{ links: 384, rechts: 386 }]);
   assert.deepEqual(rusten.map((rust) => rust.soort), []);
+});
+
+test('rusten: dezelfde stapel ver van een maatstreep blijft een rust', () => {
+  const rusten = eigenBalk(gestapeld, [{ links: 250, rechts: 252 }]);
+  assert.ok(rusten.length > 0);
 });
