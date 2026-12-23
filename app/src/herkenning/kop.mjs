@@ -260,7 +260,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     // binnen de balk reiken: een stuk tekst of een dynamiekteken dat net de bovenste of onderste lijn raakt, telt niet mee.
     const daarna = !sleutel ? [] : bijBalk.filter((v) => {
       const x = (v.links + v.rechts) / 2;
-      return !sleutel.ids.has(v.id) && v.links > rechts && v.onder >= yOp(0.5, x) && v.boven <= yOp(7.5, x);
+      return !sleutel.ids.has(v.id) && v.links > rechts - ia * 0.25 && v.onder >= yOp(0.5, x) && v.boven <= yOp(7.5, x);
     }).sort((p, q) => p.links - q.links);
     let i = 0;
     let vorigeRechts = rechts;
@@ -291,13 +291,23 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         const kader = kaderVan(deel);
         const w = (kader.rechts - kader.links + 1) / ia;
         const h = (kader.onder - kader.boven + 1) / ia;
-        if (w > 1.4) break;
+        if (w > 1.6) break;
         const kort = h < 1.7;
-        if (w < 0.4 || h < 1.1 || h > 3.4 || (kort && (w < 0.65 || !(namen.length === 1 && namen[0] === 'mol')))) continue;
+        if (w < 0.4 || h < 1.1 || h > 5.2 || (w > 1.5 && h <= 3.4) || (kort && (w < 0.65 || !(namen.length === 1 && namen[0] === 'mol')))) continue;
         const isZwart = bijVormen(deel);
         const kandidaten = kort ? [onderDeel(molSjabloon, kader.onder - kader.boven + 1)] : tekens;
-        const best = kandidaten.map((t) => ({ t, score: vergelijkVorm(isZwart, kader, t) })).sort((p, q) => q.score - p.score)[0];
-        if (!namen.includes(best.t.naam) || best.score < (kort ? 0.75 : 0.6)) continue;
+        // Een smalle mol lijkt bijna evenveel op een herstellingsteken; scheelt het weinig, dan telt het beste teken dat hier kan.
+        const scores = kandidaten.map((t) => ({ t, score: vergelijkVorm(isZwart, kader, t) })).sort((p, q) => q.score - p.score);
+        const best = scores.find((s) => namen.includes(s.t.naam));
+        if (!best || best.score < (best === scores[0] ? (kort ? 0.75 : 0.6) : Math.max(0.72, scores[0].score - 0.05))) continue;
+        // In sommige oude drukken is het kruis veel hoger dan in ons sjabloon; dan moet het wel duidelijk een kruis zijn.
+        if (h > 3.4 && (best.t.naam !== 'kruis' || best.score < 0.75)) continue;
+        // Iets hoogs dat van de bovenste tot de onderste lijn loopt, zijn de twee cijfers van een maatsoort.
+        if (h > 3.4 && stapVan(kader.boven, kader.links) > -1.5 && stapVan(kader.onder, kader.links) > 7.4) continue;
+        // Staat er pal onder nog iets van een half zo hoge balk, dan zijn het de twee cijfers van een maatsoort.
+        const onderhelft = (v) => Math.min(v.rechts, kader.rechts) - Math.max(v.links, kader.links) > (kader.rechts - kader.links) * 0.6
+          && Math.abs(stapVan(v.boven, v.links) - 4) <= 1 && Math.abs(stapVan(v.onder, v.links) - 8) <= 1;
+        if (stapVan(kader.boven, kader.links) > -1.2 && stapVan(kader.onder, kader.links) < 5 && lijst.some(onderhelft)) continue;
         // Een zwarte nootkop waarvan de stok wegviel, lijkt ook op het onderste deel van een mol (maar is gevuld).
         if (kort && zwarteKopIn(kader)) continue;
         // De plek van het teken: bij een kruis en een herstellingsteken het midden, bij een mol de buik (het anker van het
@@ -353,12 +363,17 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
       }
       return false;
     };
+    // Een stukje dat nog onder de sleutel begint en geen voorteken is, hoort bij de sleutel.
+    while (i < daarna.length && daarna[i].links <= rechts && !leesTeken(daarna, i, ['kruis', 'mol'], (naam) => plekVan(naam, 0))) i += 1;
     let voorteken = null;
     while (i < daarna.length && uit.voortekening.tekens.length < 7) {
-      if (daarna[i].links - vorigeRechts > ia * 2) break;
+      // Het eerste teken mag iets verder van de sleutel staan (ruim gezette regels).
+      if (daarna[i].links - vorigeRechts > ia * (uit.voortekening.tekens.length ? 2 : 3)) break;
       const k = uit.voortekening.tekens.length;
       const beste = leesTeken(daarna, i, voorteken ? [voorteken] : ['kruis', 'mol'], (naam) => plekVan(naam, k));
       if (!beste) break;
+      // Zo ver van de sleutel alleen een teken van gewone grootte: het kruis van een voorslag is kleiner.
+      if (daarna[i].links - vorigeRechts > ia * 2 && beste.kader.onder - beste.kader.boven + 1 < ia * 2.3) break;
       voorteken = beste.soort;
       const volgende = naKruimels(daarna, i + beste.n, beste.kader);
       uit.voortekening.tekens.push({ soort: beste.soort, stap: beste.plek, links: beste.kader.links, rechts: beste.kader.rechts, delen: volgende - i });
