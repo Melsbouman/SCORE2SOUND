@@ -89,6 +89,8 @@ export function start(app) {
   let gekozenIds = [];
   let gekozenMaat = null;
   let gekozenTot = null;
+  // De partij waarin de gekozen maat is aangeklikt: daaruit kopieer je en daarin plak je.
+  let gekozenPartijId = null;
   let gekopieerdeReeks = null;
   let statusBalk = null;
   let vorigePartituur = app.stand.partituur;
@@ -605,8 +607,15 @@ export function start(app) {
     pasZonderDubbele(opAlle(app.stand.partituur, idsVoorBewerking(), bewerking));
   }
 
+  function partijVanKeuze() {
+    const partijen = app.stand.partituur.partijen;
+    const id = invoermodus ? invoerPartijId : gekozenPartijId;
+    return partijen.find((item) => item.id === id && item.maten[gekozenMaat])
+      ?? partijen.find((item) => item.maten[gekozenMaat]);
+  }
+
   function onthoudGekozenMaten() {
-    const partij = app.stand.partituur.partijen.find((item) => item.maten[gekozenMaat]);
+    const partij = partijVanKeuze();
     if (!partij) return;
     gekopieerdeReeks = {
       partijId: partij.id,
@@ -623,6 +632,7 @@ export function start(app) {
       gekopieerdeReeks.van,
       gekopieerdeReeks.tot,
       gekozenMaat,
+      partijVanKeuze()?.id,
     ));
   }
 
@@ -1005,13 +1015,11 @@ export function start(app) {
       });
       const maatGroep = [knop, kopieerKnop, leegmaakKnop, herstelKnop];
       if (gekopieerdeReeks !== null) {
-        const plakKnop = maakTekstKnop('Plak na deze maat', plakGekopieerdeReeks);
-        plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten na de gekozen maat');
+        const plakKnop = maakTekstKnop('Plak op deze maat', plakGekopieerdeReeks);
+        plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten op de gekozen maat');
         maatGroep.push(plakKnop);
       }
-      const bronMaat = app.stand.partituur.partijen
-        .map((partij) => partij.maten.find((maat) => maat.index === gekozenMaat))
-        .find(Boolean);
+      const bronMaat = partijVanKeuze()?.maten[gekozenMaat];
       const maatsoortMenu = document.createElement('select');
       maatsoortMenu.className = 'knop editor__knop';
       maatsoortMenu.setAttribute('aria-label', 'Maatsoort vanaf de gekozen maat');
@@ -1109,8 +1117,7 @@ export function start(app) {
         optie.textContent = label;
         sleutelMenu.append(optie);
       }
-      const bronPartij = app.stand.partituur.partijen
-        .find((partij) => partij.maten.some((maat) => maat.index === gekozenMaat));
+      const bronPartij = partijVanKeuze();
       const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, gekozenMaat) : null;
       sleutelMenu.value = `${huidigeSleutel?.teken ?? 'G'}/${huidigeSleutel?.lijn ?? 2}`;
       sleutelMenu.disabled = !bronPartij;
@@ -1243,6 +1250,10 @@ export function start(app) {
     selectieStatus.textContent = gekozenMaat === null ? '' : gekozenTot === null
       ? `Maat ${gekozenMaat + 1} gekozen`
       : `Maat ${gekozenMaat + 1} tot ${gekozenTot + 1} gekozen`;
+    const partijen = app.stand.partituur?.partijen ?? [];
+    if (gekozenMaat !== null && partijen.length > 1) {
+      selectieStatus.textContent += ` in ${partijVanKeuze()?.naam}`;
+    }
     selectieStatus.hidden = gekozenMaat === null;
     balk.append(selectieStatus);
     if (invoermodus) {
@@ -1344,7 +1355,10 @@ export function start(app) {
       gekozen = id;
       gekozenIds = Array.isArray(ids) ? ids : id ? [id] : [];
     }
-    if (id) gekozenMaat = null;
+    if (id) {
+      gekozenMaat = null;
+      gekozenPartijId = leesId(id)?.partijId ?? gekozenPartijId;
+    }
     teken();
   });
   app.op('klik-noot', ({ id }) => {
@@ -1361,8 +1375,9 @@ export function start(app) {
     gekozenMaat = invoerMaat;
     teken();
   });
-  app.op('kies-maat', ({ maat, tot }) => {
+  app.op('kies-maat', ({ maat, tot, partijId }) => {
     if (invoermodus && maat !== invoerMaat) sluitInvoermodus();
+    if (partijId) gekozenPartijId = partijId;
     gekozenMaat = maat;
     gekozenTot = tot ?? null;
     teken();
