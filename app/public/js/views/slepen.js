@@ -1,6 +1,7 @@
 import { zoekElement, verschuif } from '/src/model/corrigeren.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 import { duurUitStatus } from '../muisinvoer.js';
+import { dubbeleTonen } from '/src/model/noten-bewerken.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LETTERS = 'CDEFGAB';
@@ -163,6 +164,12 @@ export function start(app) {
     ruimOp();
     if (!geannuleerd && Math.abs(deltaY) >= huidige.stapHoogte / 2 && stappen !== 0) {
       const nieuwe = verschuif(app.stand.partituur, huidige.id, stappen);
+      // Een akkoord krijgt nooit twee keer dezelfde toon.
+      if (dubbeleTonen(nieuwe) > dubbeleTonen(app.stand.partituur)) {
+        const status = document.querySelector('.editor__status');
+        if (status) status.textContent = 'Deze toonhoogte staat al in het akkoord.';
+        return;
+      }
       app.zet({ partituur: nieuwe, meldingen: vernieuwMeldingen(app.stand.meldingen, nieuwe) });
     }
   }
