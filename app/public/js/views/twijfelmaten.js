@@ -85,7 +85,7 @@ export function start(app) {
     for (const knop of [vorige, volgende, klopt]) knop.hidden = !lijst.length;
     let nieuw;
     const p = positie();
-    if (!lijst.length) nieuw = 'Alle gemarkeerde maten zijn nagekeken.';
+    if (!lijst.length) nieuw = 'Geen gemarkeerde maten meer.';
     else if (p === -1) nieuw = `${lijst.length} ${lijst.length === 1 ? 'maat' : 'maten'} nakijken`;
     else nieuw = `${p + 1} van ${lijst.length} ${lijst.length === 1 ? 'maat' : 'maten'} nakijken. Maat ${lijst[p].nummer}: ${redenTekst(lijst[p].reden)}.`;
     if (tekst.textContent !== nieuw) tekst.textContent = nieuw;
