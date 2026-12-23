@@ -6,6 +6,7 @@
 //    dan de streep zelf. Binnen de balk telt elke rij; buiten de balk alleen zolang de streep zelf doorloopt (een stok loopt
 //    door naar zijn nootkop of balk, een maatstreep houdt op bij de lijn; de haak van een hokje is dun). Een overbinding of
 //    haak die de streep kruist is maar een paar rijen dik; een nootkop, waardestreep of sleutel veel meer.
+//    Haalt een streep de buitenste lijnen net niet (geschreven muziek), dan telt hij alleen als er niets aan of vlak naast zit.
 // 3. Aaneengesloten kolommen vormen één streep; strepen dicht bij elkaar (dubbele streep, eindstreep, herhaalteken) worden
 //    één maatstreep met een soort: 'enkel', 'dubbel' (twee dunne), 'eind' (dun en dik), 'begin' (dik en dun) of 'beide'
 //    (dun, dik, dun). Een losse dikke streep midden in de balk is geen maatstreep (de dikke balk van een C-sleutel); alleen aan
@@ -40,7 +41,7 @@ export function vindMaten(zw, raster, schaal) {
     // Op een scheve scan staan de maatstrepen haaks op de (scheve) lijnen: x schuift mee met -helling * (y - midden).
     const helling = balk.lijnen[2].b;
     const schuin = (x, y, ym) => Math.round(x - helling * (y - ym));
-    const doorlopend = (x, y0, y1) => {
+    const doorlopend = (x, y0, y1, speling = dikte + 1) => {
       const y = Math.round((y0 + y1) / 2);
       let omhoog = y;
       let leeg = 0;
@@ -52,12 +53,13 @@ export function vindMaten(zw, raster, schaal) {
       for (let p = y; p <= y1 + 1; p += 1) {
         if (zwart(schuin(x, p, y), p)) { omlaag = p; leeg = 0; } else if (++leeg > gat) break;
       }
-      return omhoog <= y0 + dikte && omlaag >= y1 - dikte;
+      // Een pixel speling: de berekende lijn ligt zo een halve pixel anders dan waar de streep ophoudt.
+      return omhoog <= y0 + speling && omlaag >= y1 - speling;
     };
     for (let x = van; x <= tot; x += 1) vol.push(doorlopend(x, Math.round(boven(x)), Math.round(onder(x))));
 
     // Het langste stuk aaneengesloten rijen langs de streep met een vlek die breder is dan de streep (zie 2 hierboven).
-    const vastAanIets = (links, rechts) => {
+    const vastAanIets = (links, rechts, boog = false) => {
       const midden = Math.round((links + rechts) / 2);
       const toegestaan = rechts - links + 1 + ia * 0.6;
       const yBoven = Math.round(boven(midden));
@@ -71,9 +73,9 @@ export function vindMaten(zw, raster, schaal) {
         if (start < 0) return null;
         let l = start;
         let r = start;
-        while (zwartKaal(l - 1, y) && r - l + 1 <= toegestaan) l -= 1;
-        while (zwartKaal(r + 1, y) && r - l + 1 <= toegestaan) r += 1;
-        return r - l + 1 > toegestaan;
+        while (zwartKaal(l - 1, y) && start - l <= ia * 2) l -= 1;
+        while (zwartKaal(r + 1, y) && r - start <= ia * 2) r += 1;
+        return r - l + 1 > toegestaan && [l, r];
       };
       // Buiten de balk: alleen zolang de streep doorloopt, tot drie lijnafstanden ver. Daarna tellen we in één doorgaande reeks
       // van boven naar beneden, zodat een waardestreep of nootkop die precies op een buitenste lijn ligt niet in tweeën valt.
@@ -83,22 +85,81 @@ export function vindMaten(zw, raster, schaal) {
       while (yTot - yOnder < ia * 3 && breed(yTot + 1) !== null) yTot += 1;
       let langste = 0;
       let huidig = 0;
+      const rijen = [];
       for (let y = yVan; y <= yTot; y += 1) {
-        huidig = breed(y) ? huidig + 1 : 0;
+        rijen.push(breed(y));
+        huidig = rijen.at(-1) ? huidig + 1 : 0;
         langste = Math.max(langste, huidig);
       }
-      return langste;
+      // Een boog die de streep schuin kruist schuift per rij op; een nootkop of waardestreep blijft op zijn plek.
+      if (!boog || langste <= Math.max(2, ia * 0.35) || langste > ia * 0.8) return langste;
+      let vast = 0;
+      for (let i = 0; i < rijen.length; i += 1) {
+        let l = -Infinity;
+        let r = Infinity;
+        for (let k = i; k < rijen.length && rijen[k]; k += 1) {
+          l = Math.max(l, rijen[k][0]);
+          r = Math.min(r, rijen[k][1]);
+          if (r - l + 1 <= toegestaan) break;
+          vast = Math.max(vast, k - i + 1);
+        }
+      }
+      return vast;
     };
     // Aaneengesloten kolommen tot losse strepen; een streep breder dan een lijnafstand is geen maatstreep (een vlak, een balk),
     // en een streep die vastzit aan een nootkop of waardestreep is een stok.
     const losse = [];
+    const gekruist = [];
     for (let i = 0; i < vol.length; i += 1) {
       if (!vol[i]) continue;
       let j = i;
       while (j + 1 < vol.length && vol[j + 1]) j += 1;
-      if (j - i + 1 <= ia && vastAanIets(van + i, van + j) <= Math.max(2, ia * 0.35)) losse.push({ links: van + i, rechts: van + j });
+      if (j - i + 1 <= ia) {
+        const streep = { links: van + i, rechts: van + j };
+        const vast = vastAanIets(streep.links, streep.rechts);
+        if (vast <= Math.max(2, ia * 0.35)) losse.push(streep);
+        else if (vast <= ia * 0.8) gekruist.push(streep);
+      }
       i = j;
     }
+    // Een overbinding die de streep schuin kruist. Alleen waar geen andere streep vlakbij staat: vlak na een maatstreep staan
+    // de cijfers van een maatsoort, en die hebben ook schuine halen.
+    const alleen = (links, rechts, lijst, afstand) => !lijst.some((streep) => links <= streep.rechts + afstand && rechts >= streep.links - afstand);
+    const zeker = [...losse];
+    for (const { links, rechts } of gekruist) {
+      if (alleen(links, rechts, zeker, ia * 2.5) && vastAanIets(links, rechts, true) <= Math.max(2, ia * 0.35)) losse.push({ links, rechts });
+    }
+    // Een geschreven maatstreep haalt de buitenste lijnen vaak net niet. Zit er niets aan vast, dan mag hij korter zijn.
+    const kort = (x) => doorlopend(x, Math.round(boven(x)), Math.round(onder(x)), ia * 0.45);
+    // Rondom vrij: een open nootkop aan een stok of de boog van een maatsoortteken staat vlak naast de streep.
+    const vrij = (links, rechts) => [-1, 1].every((kant) => {
+      const rand = kant < 0 ? links : rechts;
+      const yBoven = Math.round(boven(rand));
+      let rijen = 0;
+      for (let y = yBoven - Math.round(ia * 1.5); y <= Math.round(onder(rand) + ia * 1.5); y += 1) {
+        for (let d = 3; d <= ia; d += 1) if (zwartKaal(schuin(rand + kant * d, y, yBoven + 2 * ia), y)) { rijen += 1; break; }
+      }
+      return rijen <= ia * 0.5;
+    });
+    // Een korte streep die wel boven of onder de balk uitsteekt is een stok (een akkoord met open koppen aan de buitenkant).
+    const steektUit = (links, rechts) => {
+      const midden = Math.round((links + rechts) / 2);
+      const ym = Math.round((boven(midden) + onder(midden)) / 2);
+      return [boven(midden) - ia * 0.6, onder(midden) + ia * 0.6].some((hoog) => {
+        for (let x = links; x <= rechts; x += 1) if (zwart(schuin(x, Math.round(hoog), ym), Math.round(hoog))) return true;
+        return false;
+      });
+    };
+    const extra = [];
+    for (let x = van; x <= tot; x += 1) {
+      if (!kort(x)) continue;
+      let j = x;
+      while (j + 1 <= tot && kort(j + 1)) j += 1;
+      if (j - x + 1 <= Math.max(2, dikte * 2.5) && alleen(x, j, losse, ia * 1.5) && vastAanIets(x, j) <= 1 && vrij(x, j) && !steektUit(x, j)) extra.push({ links: x, rechts: j });
+      x = j;
+    }
+    losse.push(...extra);
+    losse.sort((a, b) => a.links - b.links);
     // Strepen binnen ongeveer een lijnafstand van elkaar horen bij één maatstreep.
     const dun = Math.max(2, dikte * 2.5);
     const groepen = [];
