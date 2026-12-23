@@ -81,7 +81,8 @@ export function draai(grijs, graden) {
 // met de inkt). De plaatsing komt uit de pdf (matrix [a b c d e f]: het eenheidsvierkant van het beeld naar de bladzijde). De
 // resolutie is die van het scherpste beeld, hooguit maxBreedte breed. Per pixel het gemiddelde van de beeldpixels eronder (dunne
 // lijnen blijven zo zichtbaar bij verkleinen); waar beelden over elkaar vallen, wint de donkerste. Een beeld met een masker
-// (masker: { breedte, hoogte, pixels, sjabloon }) komt er juist overheen, alleen waar het masker dekt.
+// (masker: { breedte, hoogte, pixels, sjabloon }) komt er juist overheen, alleen waar het masker dekt; een licht
+// sjabloon (wist) ook, waar het schildert (255 is doorzichtig).
 export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
   const [x0, y0, x1, y1] = maat;
   const paginaBreedte = Math.abs(x1 - x0) || 612;
@@ -156,13 +157,15 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
               const m = masker.pixels[maskerRij * mb + maskerKolom];
               alfa = (masker.sjabloon ? 255 - m : m) / 255;
             }
-            som += alfa * beeld.pixels[rij * beeld.breedte + kolom];
+            const waarde = beeld.pixels[rij * beeld.breedte + kolom];
+            if (beeld.wist && waarde === 255) alfa = 0;
+            som += alfa * waarde;
             dekking += alfa;
             aantal += 1;
           }
         }
         const i = y * breedte + x;
-        if (!masker) {
+        if (!masker && !beeld.wist) {
           if (aantal) {
             const waarde = Math.round(som / aantal);
             if (waarde < pixels[i]) pixels[i] = waarde;

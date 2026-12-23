@@ -432,15 +432,16 @@ export function start(app) {
       .filter((kandidaat) => kandidaat.binnen)
       .sort((a, b) => a.oppervlakte - b.oppervlakte)[0];
     if (!maat) return;
+    const partijId = paletDoel(gebeurtenis, false)?.plek.partijId ?? null;
     if (gebeurtenis.shiftKey && gekozenMaat !== null && maat?.index !== undefined) {
       const van = Math.min(gekozenMaat, maat.index);
       const tot = Math.max(gekozenMaat, maat.index);
       app.meld('kies-noot', { id: null });
-      app.meld('kies-maat', van === tot ? { maat: van } : { maat: van, tot });
+      app.meld('kies-maat', van === tot ? { maat: van, partijId } : { maat: van, tot, partijId });
       return;
     }
     app.meld('kies-noot', { id: null });
-    app.meld('kies-maat', { maat: maat?.index ?? null });
+    app.meld('kies-maat', { maat: maat?.index ?? null, partijId });
   });
 
   // Slepen vanuit het palet. Het doel is de maat onder de muis, in de partij van de notenbalk onder de muis; bij een hokje
