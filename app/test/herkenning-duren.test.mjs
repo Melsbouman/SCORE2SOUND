@@ -272,3 +272,42 @@ test('duren: een halve waardestreep onder een hele telt als zestiende', () => {
   const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
   assert.deepEqual(noten.map((noot) => noot.duur), [360, 120]);
 });
+
+// Een halve noot met rechts ervan zwart volgens vlek(x, y, zet): de duur en of er een punt gelezen is.
+function halveMetVlek(vlek) {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const t = sjabloon('kop-half', ia);
+  for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(400 - t.ankerX + x, yOp(5) - t.ankerY + y);
+  for (let y = yOp(5) - ia * 3.5; y <= yOp(5) - 2; y += 1) for (const x of [0, 1]) zet(400 + t.breedte / 2 - 1 + x, y);
+  vlek(400 + t.breedte + 8, yOp(5), zet);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
+  return noten.map((noot) => [noot.duur, Boolean(noot.punt)]);
+}
+
+const schijf = (x, y, zet) => {
+  for (let dy = -7; dy <= 7; dy += 1) for (let dx = -7; dx <= 7; dx += 1) if (dx * dx + dy * dy <= 58) zet(x + dx, y + dy);
+};
+
+// In sommige lettertypen is de punt driekwart lijnafstand groot.
+test('duren: een dikke verlengingspunt wordt gevonden', () => {
+  assert.deepEqual(halveMetVlek(schijf), [[1440, true]]);
+});
+
+test('duren: dikke herhaalpunten en een plat boogje zijn geen verlengingspunt', () => {
+  const paar = (x, y, zet) => {
+    schijf(x, y, zet);
+    schijf(x, y + ia, zet);
+  };
+  assert.deepEqual(halveMetVlek(paar), [[960, false]]);
+  const plat = (x, y, zet) => {
+    for (let dy = -3; dy <= 3; dy += 1) for (let dx = -7; dx <= 7; dx += 1) zet(x + dx, y + dy);
+  };
+  assert.deepEqual(halveMetVlek(plat), [[960, false]]);
+});

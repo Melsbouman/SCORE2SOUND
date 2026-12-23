@@ -2,6 +2,7 @@
 import { maakApp } from './app.js';
 import * as upload from './upload.js';
 import * as weergave from './weergave.js';
+import * as origineel from './views/origineel.js';
 import * as lint from './views/lint.js';
 import * as editor from './views/editor.js';
 import * as speler from './speler.js';
@@ -65,7 +66,7 @@ window.addEventListener('error', toonAlgemeneFoutmelding);
 window.addEventListener('unhandledrejection', toonAlgemeneFoutmelding);
 
 const app = maakApp();
-const schermen = { kop, inloggen, instellingen, upload, begin, voorbeeld, editor, weergave, lint, slepen, speler, meldingen, mixer, bewerken, exporteren, projecten, titel, corrigeren, onzeker, aanduidingen, versies, sneltoetsen, nieuwePartij, twijfelmaten };
+const schermen = { kop, inloggen, instellingen, upload, begin, voorbeeld, editor, weergave, origineel, lint, slepen, speler, meldingen, mixer, bewerken, exporteren, projecten, titel, corrigeren, onzeker, aanduidingen, versies, sneltoetsen, nieuwePartij, twijfelmaten };
 
 for (const [naam, scherm] of Object.entries(schermen)) {
   try {

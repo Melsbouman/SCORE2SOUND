@@ -549,6 +549,18 @@ export function start(app) {
     });
   }
 
+  // Met maar één partij valt er niets te wisselen: de pijl verandert dan de laatst ingevoerde noot.
+  function verschuifLaatsteInvoerHalvetoon(richting) {
+    const laatste = laatsteInvoerNoot();
+    if (!laatste) return;
+    invoerStap(() => {
+      const nieuw = verschuifHalvetoon(app.stand.partituur, laatste.id, richting);
+      if (!pasZonderDubbele(nieuw)) return;
+      laatste.noot.toonhoogte = { ...zoekElement(nieuw, laatste.id).toonhoogte };
+      vorigeInvoerToon = laatste.noot.toonhoogte;
+    });
+  }
+
   function zetStaccatoBijLaatsteInvoer() {
     const laatste = laatsteInvoerNoot();
     if (!laatste) return;
@@ -671,19 +683,40 @@ export function start(app) {
       partijId: partij.id,
       van: gekozenMaat,
       tot: gekozenTot ?? gekozenMaat,
+      // Een momentopname: plakken blijft werken na knippen, wijzigen of een maat invoegen.
+      bron: app.stand.partituur,
     };
     teken();
   }
 
+  function knipGekozenMaten() {
+    const partij = partijVanKeuze();
+    if (!partij) return;
+    const van = gekozenMaat;
+    const tot = gekozenTot ?? gekozenMaat;
+    onthoudGekozenMaten();
+    pas(leegMaten(app.stand.partituur, van, tot, partij.id));
+    statusBalk.textContent = van === tot ? `Maat ${van + 1} geknipt.` : `Maat ${van + 1} tot ${tot + 1} geknipt.`;
+  }
+
   function plakGekopieerdeReeks() {
-    pas(plakMaten(
-      app.stand.partituur,
-      gekopieerdeReeks.partijId,
-      gekopieerdeReeks.van,
-      gekopieerdeReeks.tot,
-      gekozenMaat,
-      partijVanKeuze()?.id,
-    ));
+    let nieuw;
+    try {
+      nieuw = plakMaten(
+        app.stand.partituur,
+        gekopieerdeReeks.partijId,
+        gekopieerdeReeks.van,
+        gekopieerdeReeks.tot,
+        gekozenMaat,
+        partijVanKeuze()?.id,
+        gekopieerdeReeks.bron,
+      );
+    } catch (fout) {
+      if (!(fout instanceof Error)) throw fout;
+      statusBalk.textContent = fout.message;
+      return;
+    }
+    pas(nieuw);
   }
 
   function maakRustAlle(partituur, ids) {
@@ -1046,6 +1079,8 @@ export function start(app) {
       });
       const kopieerKnop = maakTekstKnop('Kopieer maat', onthoudGekozenMaten);
       kopieerKnop.setAttribute('aria-label', 'Onthoud de gekozen maten om te plakken');
+      const knipKnop = maakTekstKnop('Knip maat', knipGekozenMaten);
+      knipKnop.setAttribute('aria-label', 'Knip de gekozen maten');
       const leegmaakKnop = maakTekstKnop('Maten leegmaken', () => {
         pas(leegMaten(app.stand.partituur, gekozenMaat, gekozenTot ?? gekozenMaat));
       });
@@ -1063,7 +1098,7 @@ export function start(app) {
         if (geraakt && !window.confirm(`Maatduur herstellen haalt ${geraakt === 1 ? '1 noot weg of kort die in' : `${geraakt} noten weg of kort ze in`}. Doorgaan? Ongedaan maken kan.`)) return;
         pas(nieuw);
       });
-      const maatGroep = [knop, kopieerKnop, leegmaakKnop, herstelKnop];
+      const maatGroep = [knop, kopieerKnop, knipKnop, leegmaakKnop, herstelKnop];
       if (gekopieerdeReeks !== null) {
         const plakKnop = maakTekstKnop('Plak op deze maat', plakGekopieerdeReeks);
         plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten op de gekozen maat');
@@ -1479,8 +1514,11 @@ export function start(app) {
       else if (toets === 'Backspace' || toets === 'Delete') verwijderLaatsteInvoer();
       else if (toets === 'ArrowLeft') verplaatsInvoercursor(-1);
       else if (toets === 'ArrowRight') verplaatsInvoercursor(1);
-      else if (toets === 'ArrowUp') verplaatsInvoercursorNaarPartij(-1);
-      else if (toets === 'ArrowDown') verplaatsInvoercursorNaarPartij(1);
+      else if (toets === 'ArrowUp' || toets === 'ArrowDown') {
+        const richting = toets === 'ArrowUp' ? 1 : -1;
+        if (app.stand.partituur.partijen.length === 1) verschuifLaatsteInvoerHalvetoon(richting);
+        else verplaatsInvoercursorNaarPartij(-richting);
+      }
       else if (toets === 'Enter') openNootOnderInvoercursor();
       else if (['a', 'b', 'c', 'd', 'e', 'f', 'g'].includes(toets.toLowerCase())) {
         if (gebeurtenis.shiftKey) voerAkkoordNootIn(toets.toUpperCase());
@@ -1510,6 +1548,12 @@ export function start(app) {
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
       onthoudGekozenMaten();
+      return;
+    }
+    if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'x' && gekozenMaat !== null) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      knipGekozenMaten();
       return;
     }
     if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'v'
@@ -1682,7 +1726,7 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "knip maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
@@ -1699,6 +1743,7 @@ const KNOP_LABEL = {
   "maatduur herstellen": ["Maatduur", "rotate-ccw"],
   "maat verwijderen": ["Maat wissen", "trash-2"],
   "kopieer maat": ["Kopieer", "copy"],
+  "knip maat": ["Knip", "scissors"],
   "maten leegmaken": ["Leegmaken", "eraser"],
   "herhaling begin": ["Begin", "repeat"],
   "herhaling eind": ["Eind", "repeat"],

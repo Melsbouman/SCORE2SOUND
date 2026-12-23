@@ -172,6 +172,8 @@ export function start(app) {
       lijst.append(knop);
     }
     blok.append(lijst);
+    // Twee keer tekenen vlak na elkaar mag niet twee keer 'Verder werken' geven.
+    inhoud.querySelector('.begin__verder-werken')?.remove();
     inhoud.append(blok);
   }
 
