@@ -1,5 +1,6 @@
 import { zoekElement, verschuif } from '/src/model/corrigeren.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
+import { duurUitStatus } from '../muisinvoer.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LETTERS = 'CDEFGAB';
@@ -103,7 +104,10 @@ export function start(app) {
   }
 
   function begin(gebeurtenis) {
-    if (sleep || gebeurtenis.button !== 0) return;
+    // Met shift kies je een reeks: dat doet de gewone klik, slepen blijft er dan buiten.
+    if (sleep || gebeurtenis.button !== 0 || gebeurtenis.shiftKey) return;
+    // In de invoerstand zet een klik een noot (muisinvoer.js); slepen zou die klik opslokken.
+    if (duurUitStatus(document.querySelector('.editor__invoerstatus')?.textContent)) return;
     const noot = gebeurtenis.target.closest?.('g.note');
     if (!noot || !noot.id.startsWith('n-')) return;
 

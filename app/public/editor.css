@@ -92,6 +92,13 @@ main:has(#weergave g.measure) #tempo > p { display: none; }
 #paletten { grid-area: paletten; min-width: 0; }
 .paletten__schakel { width: 100%; padding: 8px 12px; text-align: left; font: inherit; font-weight: 600; color: var(--kleur-tekst); background: var(--kleur-vlak); border: 1px solid var(--kleur-lijn); border-radius: var(--hoek); cursor: pointer; }
 #paletten[data-open="false"] > #aanduidingen { display: none; }
+/* Dichtgeklapt krijgt het blad de volle breedte; alleen de schakelknop blijft erboven staan. */
+@media (min-width: 900px) {
+  body[data-scherm='editor'] .werkvlak:has(> #paletten[data-open="false"]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lint" "paletten" "weergave" "inloggen" "upload" "voorbeeld" "hulp"; }
+  body[data-scherm='editor'] .werkvlak > #paletten[data-open="false"] { position: static; justify-self: start; }
+}
+#weergave-keuze label[hidden] { display: none; }
+#onzeker:empty { display: none; }
 #paletten > #aanduidingen { padding: 4px 8px; background: var(--kleur-vlak); border: 1px solid var(--kleur-lijn); border-top: 0; }
 #paletten .paletten__kop { cursor: pointer; padding: 8px 0 6px; font-weight: 600; font-size: 0.9rem; border-bottom: 1px solid var(--kleur-lijn); }
 #paletten .paletten__zoek { box-sizing: border-box; width: 100%; margin: 6px 0 2px; padding: 6px 8px; font: inherit; color: var(--kleur-tekst); background: var(--kleur-vlak); border: 1px solid var(--kleur-lijn); border-radius: var(--hoek); }
@@ -466,6 +473,9 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 .editor-knoppenbalk .editor-knop--kolom .muzieksymbool { display: inline-flex; align-items: center; justify-content: center; height: 24px; font-size: 1.35rem; line-height: 1; }
 .editor-knop__label { display: block; max-width: 100%; font-size: 11px; line-height: 1.2; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Begin en Eind herhaling tonen hun woord: nooit afkappen tot puntjes. */
+.editor-knoppenbalk button.editor-knop--kolom[aria-label*="erhaling"] { flex: none; max-width: none; }
+
 /* Vaste invoerbalk boven de partituur */
 .editor__invoerbalk { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; box-sizing: border-box; max-width: 100%; padding: 6px 10px; color: var(--kleur-donker); background: var(--kleur-vlak); border-bottom: 1px solid var(--kleur-lijn); }
 .editor__invoergroep { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 0 8px; border-left: 1px solid var(--kleur-lijn); }
@@ -558,3 +568,35 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 /* Melding van knippen en plakken: los boven de speler. */
 .nootklembord__fout { position: fixed; z-index: 20; left: 50%; bottom: 130px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100vw - 2rem); margin: 0; padding: 8px 14px; color: var(--kleur-fout); background: var(--kleur-vlak); border: 1px solid var(--kleur-fout); border-radius: var(--hoek); box-shadow: 0 4px 14px #0003; }
 .nootklembord__fout:empty { display: none; }
+
+/* Invoerstand: de hulp is een kleine regel, zodat de muziek in beeld blijft. */
+.lint p.editor__invoerhint { margin: 0; padding: 1px 10px 3px; font-size: 0.75rem; line-height: 1.3; }
+.werkvlak > .lint:has(.editor__invoerhint) #onzeker:not(:has(.onzeker__concept)) { display: none; }
+/* Partijen: de twee blokken gaan onder elkaar als ze niet naast elkaar passen, zonder zijwaarts schuiven. */
+.lint__paneel:has(> #mixer):not([hidden]) { flex-wrap: wrap; max-height: 45vh; overflow: hidden auto; }
+.lint__paneel > #bewerken { flex: 1 1 24rem; min-width: 0; max-width: 100%; }
+.lint__paneel > #bewerken * { flex-wrap: wrap; }
+/* Telefoon: de knoppen staan op een schuifbare rij, zonder klein vak met eigen schuifbalken eromheen. */
+@media (max-width: 700px) {
+  .lint__paneel:has(> #editor) { max-height: none; overflow: visible; }
+  .lint .editor__invoerbalk { overflow: auto hidden; }
+  .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: thin; }
+  .lint .editor-knoppenbalk { flex-wrap: nowrap; overflow: auto hidden; gap: 6px; padding: 4px; }
+  .lint .editor-knoppengroep { flex: none; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom { width: auto; min-width: 42px; min-height: 40px; }
+  .lint .editor-knoppengroep__kop { display: none; }
+  .lint .editor-knoppengroep__knoppen { flex-wrap: nowrap; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom:not([aria-label*="erhaling"]) :is(.editor-knop__icoon, .muzieksymbool) + .editor-knop__label { display: none; }
+  .lint .editor-knoppenbalk button[aria-label*="erhaling"] .editor-knop__icoon { display: none; }
+  /* Meldingen op een regel: in de schuifbare rij zouden ze anders heel smal en hoog worden. */
+  .lint .editor__status, .lint .editor__selectie { flex: none; margin: 0; align-self: center; white-space: nowrap; }
+}
+/* Tablet staand: alleen pictogrammen (de naam staat in de tooltip), zodat het vaste lint de muziek niet wegduwt. */
+@media (min-width: 701px) and (max-width: 899px) {
+  .lint .editor-knoppenbalk { gap: 2px 6px; padding: 4px 8px; }
+  .lint .editor-knoppengroep__kop { display: none; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom { width: auto; min-width: 36px; min-height: 36px; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom:not([aria-label*="erhaling"]) :is(.editor-knop__icoon, .muzieksymbool) + .editor-knop__label { display: none; }
+  /* De twee herhaaltekens hebben hetzelfde pictogram: daar telt het woord. */
+  .lint .editor-knoppenbalk button[aria-label*="erhaling"] .editor-knop__icoon { display: none; }
+}

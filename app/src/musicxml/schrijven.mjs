@@ -1,4 +1,5 @@
 import { dynamiekUitTekst } from '../model/dynamiek.mjs';
+import { autoBalken } from '../model/balken.mjs';
 
 const esc = (waarde) => String(waarde)
   .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -261,7 +262,7 @@ function maakAccidentalen(maat) {
   return accidentalen;
 }
 
-function schrijfNoot(element, meerdereBalken, partij, maat, weergave, markering, verborgen, openBogen, accidental) {
+function schrijfNoot(element, meerdereBalken, partij, maat, weergave, markering, verborgen, openBogen, accidental, balk = element.balk) {
   const info = element.voorslag ? { type: 'eighth', punten: 0, triool: false } : duurInfo(element.duur);
   let inhoud = element.voorslag ? leeg('grace', element.voorslag.schuin ? { slash: 'yes' } : {}) : element.akkoord ? leeg('chord') : '';
   if (element.soort === 'rust') inhoud += leeg('rest', element.heleMaat ? { measure: 'yes' } : {});
@@ -281,8 +282,8 @@ function schrijfNoot(element, meerdereBalken, partij, maat, weergave, markering,
   const tuplet = element.tuplet ?? (info.triool ? { aantal: 3, normaal: 2 } : null);
   if (tuplet) inhoud += tag('time-modification', tag('actual-notes', tuplet.aantal) + tag('normal-notes', tuplet.normaal));
   if (meerdereBalken) inhoud += tag('staff', element.notenbalk);
-  if (element.balk && ['eighth', '16th', '32nd', '64th'].includes(info.type)) {
-    inhoud += tag('beam', { begin: 'begin', midden: 'continue', eind: 'end' }[element.balk], { number: 1 });
+  if (balk && ['eighth', '16th', '32nd', '64th'].includes(info.type)) {
+    inhoud += tag('beam', { begin: 'begin', midden: 'continue', eind: 'end' }[balk], { number: 1 });
   }
   inhoud += schrijfNotations(element, markering, openBogen);
   for (const lyric of element.teksten ?? []) {
@@ -307,13 +308,14 @@ function schrijfStemmen(maat, partij, weergave, openBogen, accidentalen) {
     let positie = 0;
     const gesorteerd = elementen.filter((item) => item.stem === stem).sort((a, b) => a.start - b.start || Number(Boolean(b.voorslag)) - Number(Boolean(a.voorslag)) || Number(a.akkoord) - Number(b.akkoord));
     const markeringen = tupletMarkeringen(gesorteerd);
+    const balkjes = weergave ? autoBalken(maat, gesorteerd) : new Map();
     for (const element of gesorteerd) {
       if (!element.voorslag && !element.akkoord && element.start > positie) xml += tag('forward', tag('duration', element.start - positie));
       for (const tekst of element.teksten ?? []) {
         const dynamiek = dynamiekVanTekst(tekst.lettergreep);
         if (dynamiek) xml += tag('direction', tag('direction-type', tag('dynamics', leeg(dynamiek))), { placement: 'below' });
       }
-      xml += schrijfNoot(element, balken > 1, partij, maat, weergave, markeringen.get(element), maat.verborgen, openBogen, accidentalen.get(element));
+      xml += schrijfNoot(element, balken > 1, partij, maat, weergave, markeringen.get(element), maat.verborgen, openBogen, accidentalen.get(element), balkjes.get(element) ?? element.balk);
       if (!element.voorslag && !element.akkoord) positie = Math.max(positie, element.start + element.duur);
     }
     if (index < stemmen.length - 1 && positie > 0) xml += tag('backup', tag('duration', positie));

@@ -37,6 +37,19 @@ function volgendeGelijkeNoot(partij, maatIndex, elementIndex, noot) {
   )) ?? null;
 }
 
+// Hoe vaak een akkoord dezelfde toonhoogte twee keer heeft. Een wijziging die dit verhoogt wordt geweigerd.
+export function dubbeleTonen(partituur) {
+  let aantal = 0;
+  for (const partij of partituur.partijen) {
+    for (const maat of partij.maten) {
+      const tonen = maat.elementen.filter((item) => item.soort === 'noot' && !item.voorslag)
+        .map((item) => `${item.start} ${item.stem} ${item.notenbalk} ${item.toonhoogte.stap} ${item.toonhoogte.alter} ${item.toonhoogte.octaaf}`);
+      aantal += tonen.length - new Set(tonen).size;
+    }
+  }
+  return aantal;
+}
+
 export function zetFermate(partituur, id, aan) {
   const { kopie, element } = kopieMetElement(partituur, id);
   if (element?.soort !== 'noot' && element?.soort !== 'rust') return kopie;
