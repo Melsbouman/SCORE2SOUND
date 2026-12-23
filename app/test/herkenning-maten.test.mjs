@@ -104,3 +104,66 @@ test('een dunne lijn boven de balk en noten op de onderste lijn schuiven een goe
   });
   for (const balk of maten) assert.equal(balk.maten.length, 3);
 });
+
+// Voor de volgende proeven: een blad met alleen twee maatstrepen per balk, met daarna nog iets erin getekend of uitgegumd.
+function herkenBewerkt(bewerk, verschuif = 0) {
+  const { beeld, verwacht } = maakBlad({ balken: 2, strepen: [1 / 3, 2 / 3], koppen: false });
+  const verf = (waarde) => (x0, x1, y0, y1) => {
+    for (let y = Math.round(y0); y <= Math.round(y1); y += 1) for (let x = Math.round(x0); x <= Math.round(x1); x += 1) beeld.pixels[y * beeld.breedte + x] = waarde;
+  };
+  for (const balk of verwacht.balken) {
+    const stapY = (stap) => balk.lijnen[0].a + stap * 10;
+    bewerk({ teken: verf(0), gum: verf(255), stapY, strepen: balk.strepen.map((streep) => Math.floor(streep.x)) });
+  }
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  for (const balk of raster.balken) balk.lijnen[4].a += verschuif;
+  return vindMaten(zw, raster, schaal);
+}
+
+// Een open nootkop rechts van x met zijn midden op hoogte y.
+function openKop(teken, gum, x, y) {
+  teken(x, x + 18, y - 9, y + 9);
+  gum(x + 4, x + 14, y - 5, y + 5);
+}
+
+test('een streep die een pixel te vroeg ophoudt voor de berekende lijn telt mee, ook met een noot ernaast', () => {
+  const maten = herkenBewerkt(({ teken, gum, stapY, strepen }) => {
+    for (const x of strepen) openKop(teken, gum, x + 8, stapY(3));
+  }, 2);
+  for (const balk of maten) assert.equal(balk.strepen.length, 2);
+});
+
+test('een geschreven maatstreep die de buitenste lijnen net niet haalt telt mee', () => {
+  const maten = herkenBewerkt(({ gum, stapY, strepen }) => {
+    for (const x of strepen) {
+      gum(x - 1, x + 2, stapY(8) - 7, stapY(8) - 2);
+      gum(x - 1, x + 2, stapY(0) + 2, stapY(0) + 7);
+    }
+  });
+  for (const balk of maten) assert.equal(balk.strepen.length, 2);
+});
+
+test('een korte stok met een open nootkop of een uiteinde buiten de balk is geen maatstreep', () => {
+  const maten = herkenBewerkt(({ teken, gum, stapY }) => {
+    // Stok omhoog vanaf een open kop op de onderste lijn, tot vlak onder de bovenste lijn.
+    teken(499, 500, stapY(0) + 6, stapY(8));
+    openKop(teken, gum, 481, stapY(8));
+    // Stok die wel boven de balk uitkomt maar de onderste lijn niet haalt.
+    teken(899, 900, stapY(0) - 20, stapY(8) - 7);
+    gum(899, 900, stapY(8) - 6, stapY(8) - 2);
+  });
+  for (const balk of maten) assert.equal(balk.strepen.length, 2, balk.strepen.map((streep) => streep.links).join(','));
+});
+
+test('een boog die de maatstreep schuin kruist maakt er geen stok van, een nootkop wel', () => {
+  const boog = herkenBewerkt(({ teken, stapY, strepen }) => {
+    for (const s of strepen) for (let x = s - 30; x <= s + 30; x += 1) teken(x, x, stapY(2) + (x - s) / 2 - 5, stapY(2) + (x - s) / 2 + 4);
+  });
+  for (const balk of boog) assert.equal(balk.strepen.length, 2);
+  const stok = herkenBewerkt(({ teken, stapY, strepen }) => {
+    for (const s of strepen) teken(s - 16, s, stapY(2) - 5, stapY(2) + 4);
+  });
+  for (const balk of stok) assert.equal(balk.strepen.length, 0);
+});
