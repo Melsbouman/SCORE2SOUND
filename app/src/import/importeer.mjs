@@ -2,6 +2,7 @@ import { leesMusicXML } from '../musicxml/lezen.mjs';
 import { kind, kinderen, leesXml, tekst } from '../musicxml/xml.mjs';
 import { controleerMaatduur } from '../controle/maatduur.mjs';
 import { instrumentBijNaam } from '../model/instrumenten.mjs';
+import { partijNaamUitKop } from '../model/partijnaam.mjs';
 import { verwijderValseTweedeStemmen } from '../model/corrigeren.mjs';
 import { leesZipBrowser } from './zip.mjs';
 
@@ -21,6 +22,30 @@ function vulPartijnamenAan(partituur, xml) {
       midiProgramma: gevonden.instrument.midiProgramma,
       transpositie: gevonden.instrument.transpositie,
     });
+  }
+}
+
+// MuseScore noemt een blad zonder partijnaam onzichtbaar "Piano": de naam op het blad gaat dan voor.
+function vervangVerborgenPiano(partituur, xml) {
+  const wortel = leesXml(xml);
+  const [deel, ...meer] = kinderen(kind(wortel, 'part-list'), 'score-part');
+  const [partij] = partituur.partijen;
+  if (meer.length || partij?.naam !== 'Piano' || kind(deel, 'part-name')?.attr['print-object'] !== 'no') return;
+  const tweeBalken = kinderen(kind(wortel, 'part'), 'measure').some((maat) =>
+    kinderen(maat, 'attributes').some((attributen) => Number(tekst(attributen, 'staves')) > 1));
+  if (tweeBalken) return;
+
+  for (const credit of kinderen(wortel, 'credit')) {
+    for (const woord of kinderen(credit, 'credit-words')) {
+      const naam = partijNaamUitKop(tekst(woord).trim());
+      const instrument = naam && naam.split(' ').length <= 3 ? instrumentBijNaam(naam) : null;
+      if (!instrument || instrument.id === 'piano') continue;
+      partij.naam = naam;
+      partij.instrument.midiProgramma = instrument.midiProgramma;
+      // Een <transpose> uit het bestand zelf blijft staan.
+      if (!partij.instrument.transpositie.chromatisch) partij.instrument.transpositie = instrument.transpositie;
+      return;
+    }
   }
 }
 
@@ -51,6 +76,7 @@ export async function importeerBestand(bytes) {
   const xml = new TextDecoder('utf-8').decode(data).replace(/^﻿/, '');
   let partituur = leesMusicXML(xml);
   vulPartijnamenAan(partituur, xml);
+  vervangVerborgenPiano(partituur, xml);
   let meldingen = [];
   if (isAudiveris(xml)) {
     const correctie = verwijderValseTweedeStemmen(partituur);

@@ -45,3 +45,16 @@ test('openen, partijen toevoegen en het voorbeeld gebruiken de server niet meer'
     assert.match(bron, /import \{[^}]*importeerBestand[^}]*\} from '\/src\/import\/importeer\.mjs'/, pad);
   }
 });
+
+test('een verborgen "Piano" wordt de partijnaam van het blad', async () => {
+  const bron = (balken) => new TextEncoder().encode(`<score-partwise><credit><credit-words>2nd Cornet B♭</credit-words></credit>
+    <part-list><score-part id="P1"><part-name print-object="no">Piano</part-name></score-part></part-list>
+    <part id="P1"><measure number="1"><attributes><divisions>1</divisions>${balken}</attributes>
+    <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>`);
+  const [cornet] = (await importeerBestand(bron(''))).partituur.partijen;
+  assert.equal(cornet.naam, '2nd Cornet');
+  assert.equal(cornet.instrument.midiProgramma, 56);
+  assert.equal(cornet.instrument.transpositie.chromatisch, -2);
+  const [piano] = (await importeerBestand(bron('<staves>2</staves>'))).partituur.partijen;
+  assert.equal(piano.naam, 'Piano');
+});
