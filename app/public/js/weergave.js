@@ -98,11 +98,18 @@ export function start(app) {
       return optie;
     }));
     partijKeuze.value = gekozenId ?? '';
+    zetPartijKeuze();
+  }
+
+  // Alleen bij een losse partij valt er een partij te kiezen; in de partituur zou de lijst iets anders noemen dan je keuze.
+  function zetPartijKeuze() {
     partijKeuze.disabled = soortKeuze.value !== 'partij';
+    const label = partijKeuze.closest?.('label');
+    if (label) label.hidden = partijKeuze.disabled;
   }
 
   soortKeuze.addEventListener('change', () => {
-    partijKeuze.disabled = soortKeuze.value !== 'partij';
+    zetPartijKeuze();
     try { sessionStorage.setItem('score2sound-weergave-soort', soortKeuze.value); } catch {}
     if (app.stand.partituur) tekenPartituur(app.stand.partituur);
   });
@@ -170,6 +177,7 @@ export function start(app) {
   let gekozen = null;
   let gekozenMaat = null;
   let gekozenTot = null;
+  let gekozenMaatPartij = null;
   let verschil = []; // maten die anders zijn dan in de gekozen versie
 
   function status(tekst) {
@@ -574,7 +582,11 @@ export function start(app) {
     if (index === null || index === undefined) return;
     const g = maten()[index];
     if (!g) return;
-    const kader = g.getBBox();
+    // Alleen de balk (of balken) van de gekozen partij; zonder partij de hele maat.
+    const balken = gekozenMaatPartij
+      ? [...g.querySelectorAll('g.staff')].filter((balk) => balk.querySelector(`[id^="n-${gekozenMaatPartij}-"]`))
+      : [];
+    const kader = balken.length ? omhullend(balken.map((balk) => balk.getBBox())) : g.getBBox();
     const rect = document.createElementNS(SVG_NS, 'rect');
     rect.setAttribute('class', 'maat-markering');
     rect.setAttribute('x', String(kader.x));
@@ -583,6 +595,17 @@ export function start(app) {
     rect.setAttribute('height', String(kader.height));
     rect.setAttribute('pointer-events', 'none');
     g.prepend(rect);
+  }
+
+  function omhullend(kaders) {
+    const x = Math.min(...kaders.map((k) => k.x));
+    const y = Math.min(...kaders.map((k) => k.y));
+    return {
+      x,
+      y,
+      width: Math.max(...kaders.map((k) => k.x + k.width)) - x,
+      height: Math.max(...kaders.map((k) => k.y + k.height)) - y,
+    };
   }
 
   function markeer(index, klasse, tonen) {
@@ -655,6 +678,7 @@ export function start(app) {
   });
   app.op('kies-maat', (keuze) => {
     gekozenMaat = keuze?.maat ?? null;
+    gekozenMaatPartij = keuze?.partijId ?? gekozenMaatPartij;
     gekozenTot = keuze?.tot ?? null;
     markeerMaat(gekozenMaat, gekozenTot);
   });

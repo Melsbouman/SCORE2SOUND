@@ -1657,7 +1657,7 @@ const KNOP_LABEL = {
   "maat invoegen": ["Invoegen", "plus"],
   "noten herverdelen": ["Herverdelen", "music"],
   "plak de gekopieerde": ["Plak", "clipboard-paste"],
-  "hokje 1": ["Hokje 1"], "hokje 2": ["Hokje 2"],
+  "hokje 1": ["1."], "hokje 2": ["2."],
   ongedaan: ["Ongedaan", "undo-2"],
   opnieuw: ["Opnieuw", "redo-2"],
   goedkeuren: ["Goedkeuren", "check-check"],
