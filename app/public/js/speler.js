@@ -2,7 +2,7 @@
 // Speelt het MIDI-bestand uit schrijfMidi (/src/midi/schrijven.mjs) af.
 // Leest app.stand.mixer: { [partijId]: { volume: 0-127, gedempt, solo } } (gezet door het mixerscherm).
 // Meldt app.meld('speel-maat', { maat }) tijdens het spelen, en { maat: null } als hij stopt.
-// Luistert naar 'naar-maat': de speler begint dan bij die maat.
+// Luistert naar 'naar-maat': de speler begint dan bij die maat. Bij 'kies-noot' begint hij bij die noot.
 const KLANKBANK = '/klankbank/standaard.sf3';
 const PROCESSOR = '/vendor/spessasynth/spessasynth_processor.min.js';
 
@@ -90,6 +90,7 @@ import { maakVolumeOp } from '/src/midi/dynamiek.mjs';
 import { leesId } from '/src/model/corrigeren.mjs';
 import { partijTekstVoorSpeler } from '/src/model/spelertekst.mjs';
 import { tempoLijst } from '/src/model/tempo.mjs';
+import { nootSeconden } from '/src/midi/noottijd.mjs';
 
 // Kanaal per partij, zoals in schrijfMidi: elke poort heeft 16 kanalen en kanaal 9 (slagwerk) wordt overgeslagen.
 const kanaal = (index) => { const plek = kanaalVan(index); return plek.poort * 16 + plek.kanaal; };
@@ -148,6 +149,7 @@ function startSpeler(app) {
   let geladen = false;
 let speelMaat = null;
 let doelMaat = null;
+let doelVanaf = 0; // seconden na het begin van doelMaat (de gekozen noot)
   let lopendeMaat = null;
   let lus = 0;
   let luisterNaar = null; // een bewaarde versie die klinkt in plaats van de huidige partituur
@@ -354,9 +356,10 @@ let doelMaat = null;
   const maten = () => app.stand.partituur?.partijen[0]?.maten ?? [];
   const geldigeMaat = (invoer) => maatIndexVanNummer(maten(), invoer.value);
   const eersteKeer = (maat) => Math.max(0, volgorde.indexOf(maat));
-  function zetSpeelpositie(maat) {
+  function zetSpeelpositie(maat, vanaf = 0) {
     if (!Number.isInteger(maat) || maat < 0 || maat >= maten().length) return;
     doelMaat = maat;
+    doelVanaf = vanaf;
     // Vergeet de maat waar het laatst klonk, anders telt Volgende maat na een pauze steeds vanaf daar.
     speelMaat = null;
     lopendeMaat = maat;
@@ -368,7 +371,7 @@ let doelMaat = null;
     }
     const tijd = tijden[eersteKeer(maat)];
     if (geluid && geladen && tijd !== undefined) {
-      geluid.seq.currentTime = tijd + voorintellerSeconden();
+      geluid.seq.currentTime = tijd + vanaf + voorintellerSeconden();
       if (!geluid.seq.paused) doelMaat = null;
     }
   }
@@ -483,7 +486,7 @@ let doelMaat = null;
       if (!geladen) await laad();
       geluid.seq.playbackRate = Number(tempoPercentage.value) / 100;
       if (doelMaat !== null) {
-        geluid.seq.currentTime = tijden[eersteKeer(doelMaat)] + voorintellerSeconden();
+        geluid.seq.currentTime = tijden[eersteKeer(doelMaat)] + doelVanaf + voorintellerSeconden();
         doelMaat = null;
       } else if (herhaal.checked) {
         geluid.seq.currentTime = tijden[eersteKeer(geldigeMaat(van))] + voorintellerSeconden();
@@ -525,6 +528,7 @@ let doelMaat = null;
     const huidige = volgorde[speelMaat] ?? doelMaat ?? 0;
     const volgende = Math.min(huidige + 1, aantalMaten - 1);
     doelMaat = volgende;
+    doelVanaf = 0;
     app.meld('naar-maat', { maat: volgende });
   });
   document.addEventListener('keydown', (event) => {
@@ -591,9 +595,11 @@ let doelMaat = null;
     van.dispatchEvent(new Event('input', { bubbles: true }));
     zetSpeelpositie(maat);
   });
-  app.op('kies-noot', ({ id }) => {
+  app.op('kies-noot', ({ id, ids }) => {
     if (typeof id !== 'string') return;
-    const plaats = leesId(id);
+    // Bij een bereik begint afspelen bij de eerste noot ervan.
+    const eerste = ids?.[0] ?? id;
+    const plaats = leesId(eerste);
     if (plaats) {
       const nummer = maten()[plaats.maatIndex]?.nummer;
       if (nummer === undefined) return;
@@ -603,7 +609,7 @@ let doelMaat = null;
       }
       van.value = String(nummer);
       van.dispatchEvent(new Event('input', { bubbles: true }));
-      zetSpeelpositie(plaats.maatIndex);
+      zetSpeelpositie(plaats.maatIndex, nootSeconden(app.stand.partituur, eerste));
     }
   });
   // Om en om luisteren: de andere versie laden en op dezelfde tijd verder gaan.
