@@ -132,17 +132,18 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
     // Meermaatsrusten: per kolom de dikte van de zwarte strook door de middelste lijn.
     const balkenOpMidden = [];
     let begin = -1;
-    const dikOpMidden = (x) => {
+    // Een balk die al begonnen is, mag iets verder van de berekende lijn liggen: een lijn is nooit helemaal recht.
+    const dikOpMidden = (x, marge) => {
       const y = Math.round(yOp(4, x));
       if (!zwart(x, y)) return false;
       let o = y; let n = y;
       while (zwart(x, o - 1) && y - o < ia) o -= 1;
       while (zwart(x, n + 1) && n - y < ia) n += 1;
       const dikte = n - o + 1;
-      return dikte >= ia * 0.35 && dikte <= ia * 1.2 && Math.abs((o + n) / 2 - y) <= ia * 0.3;
+      return dikte >= ia * 0.35 && dikte <= ia * 1.2 && Math.abs((o + n) / 2 - y) <= ia * marge;
     };
     for (let x = Math.round(balk.links + ia * 2); x <= balk.rechts + 1; x += 1) {
-      const dik = x <= balk.rechts && dikOpMidden(x);
+      const dik = x <= balk.rechts && dikOpMidden(x, begin < 0 ? 0.3 : 0.5);
       if (dik && begin < 0) begin = x;
       if (!dik && begin >= 0) {
         if (x - begin >= ia * 2.5) balkenOpMidden.push({ links: begin, rechts: x - 1 });

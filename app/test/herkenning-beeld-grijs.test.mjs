@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zwartWit, papierDrempel, otsuDrempel, verkleinMet } from '../src/herkenning/beeld.mjs';
+import { zwartWit, papierDrempel, otsuDrempel, verkleinMet, vergrootMet } from '../src/herkenning/beeld.mjs';
 import { meetSchaal } from '../src/herkenning/schaal.mjs';
 import { vindBalken } from '../src/herkenning/raster.mjs';
 import { herkenPagina } from '../src/herkenning/keten.mjs';
@@ -55,4 +55,20 @@ test('verkleinMet: het gemiddelde van het bedekte stuk, ook bij een gebroken fac
   assert.deepEqual([...klein.pixels], [30, 150, 30, 150]);
   // Een factor van 1 of kleiner verandert niets.
   assert.equal(verkleinMet(blad, 1), blad);
+});
+
+test('vergrootMet: een egaal vlak blijft egaal, een overgang loopt vloeiend, en de grijswaarden blijven tussen 0 en 255', () => {
+  const egaal = vergrootMet({ breedte: 5, hoogte: 4, pixels: new Uint8Array(20).fill(90) }, 1.5);
+  assert.deepEqual([egaal.breedte, egaal.hoogte], [8, 6]);
+  assert.ok(egaal.pixels.every((p) => p === 90));
+  // Van 0 naar 255: nergens lichter dan de pixel rechts ervan, en alle rijen gelijk.
+  const rij = [0, 0, 0, 255, 255, 255];
+  const groot = vergrootMet({ breedte: 6, hoogte: 2, pixels: Uint8Array.from([...rij, ...rij]) }, 2);
+  assert.deepEqual([groot.breedte, groot.hoogte], [12, 4]);
+  const eerste = [...groot.pixels.slice(0, 12)];
+  assert.deepEqual(eerste.slice(0, 3).concat(eerste.slice(-3)), [0, 0, 0, 255, 255, 255]);
+  assert.ok(eerste[5] > 0 && eerste[5] < 128 && eerste[6] > 128 && eerste[6] < 255, eerste.join(' '));
+  assert.deepEqual([...groot.pixels.slice(36, 48)], eerste);
+  const blad = { breedte: 1, hoogte: 1, pixels: Uint8Array.from([7]) };
+  assert.equal(vergrootMet(blad, 1), blad);
 });
