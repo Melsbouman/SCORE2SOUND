@@ -141,6 +141,27 @@ export function start(app) {
     teken();
   }
 
+  // Toontoetsen voor een aanraakscherm, waar A tot G niet getypt kan worden (zichtbaar via editor.css).
+  function maakToontoetsen() {
+    const rij = document.createElement('div');
+    rij.className = 'editor__toontoetsen';
+    rij.setAttribute('role', 'group');
+    rij.setAttribute('aria-label', 'Noot invoeren');
+    const toets = (tekst, naam, actie) => {
+      const knop = document.createElement('button');
+      knop.type = 'button';
+      knop.textContent = tekst;
+      knop.setAttribute('aria-label', naam);
+      knop.addEventListener('click', actie);
+      rij.append(knop);
+    };
+    for (const stap of ['C', 'D', 'E', 'F', 'G', 'A', 'B']) toets(stap, `Noot ${stap}`, () => voerNootIn(stap));
+    toets('Octaaf lager', 'Laatste noot een octaaf lager', () => verschuifLaatsteInvoerOctaaf(-1));
+    toets('Octaaf hoger', 'Laatste noot een octaaf hoger', () => verschuifLaatsteInvoerOctaaf(1));
+    toets('Wissen', 'Laatst ingevoerde noot wissen', verwijderLaatsteInvoer);
+    return rij;
+  }
+
   function openInvoermodus() {
     const partituur = app.stand.partituur;
     if (invoermodus) {
@@ -1467,7 +1488,7 @@ export function start(app) {
         + `${invoerNotenbalk > 1 ? ', onderste balk' : ''}${invoerStem > 1 && invoerNotenbalk === 1 ? ', tweede stem' : ''}`;
       // Niet in beeld: muisinvoer.js leest hier de gekozen duur uit.
       invoerStatus.hidden = true;
-      vlak.replaceChildren(invoerbalk, balk, hint, invoerStatus);
+      vlak.replaceChildren(invoerbalk, maakToontoetsen(), balk, hint, invoerStatus);
     } else {
       vlak.replaceChildren(invoerbalk, balk, ...(transponeerOpen ? [maakTransponeerPaneel(heeftNoot)] : []));
     }
@@ -1525,6 +1546,11 @@ export function start(app) {
         gekozen = null;
         gekozenIds = [];
         app.meld('kies-noot', { id: null });
+        // Een gekozen maat hoort bij het vorige stuk.
+        gekozenMaat = null;
+        gekozenTot = null;
+        gekozenPartijId = null;
+        app.meld('kies-maat', { maat: null });
       }
     } else if (!bezigMetGeschiedenis && vorige) {
       ongedaan.push(vorige);
