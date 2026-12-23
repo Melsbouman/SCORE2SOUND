@@ -21,7 +21,7 @@ Focus sinds 8 nov: een werkende scanner met verbeteren in de editor (`plannen/20
 
 ## Herkenning na de nacht van 22 op 23 december (eigen herkenning in de browser)
 Grootste winst eerst; meet elk punt op alle sets en bekijk uitsneden.
-- Waardestrepen die op een notenlijn liggen worden half weggehaald, waardoor achtsten als kwarten lezen. Proef: lokale branch `claude/nacht-balklijn` (met test). Perihelion blad 9: 14 duren goed hersteld, geen kop veranderd. Over alle sets echter 28 foute maten meer (Scherzo +34, Makeover -4, Pentagram +4). Zoek uit wat er in Scherzo misgaat, bijvoorbeeld met een grens per blad.
+- Waardestrepen die op een notenlijn liggen worden half weggehaald, waardoor achtsten als kwarten lezen. Proef: lokale branch `claude/nacht-balklijn` (met test). Perihelion blad 9: 14 duren goed hersteld, geen kop veranderd. Over alle sets echter 31 foute maten meer (vooral Scherzo, +33). Zoek uit wat er in Scherzo misgaat, bijvoorbeeld met een grens per blad.
 - Balkkop: 12/8, 4/4 en 2/4 midden in de regel of aangekondigd aan het eind; alla breve, waarschuwingstekens en 7/8; kruisen gevolgd door herstellingstekens; mollen vast aan een notenlijn (Gothique); regels zonder sleutel (Ter Herdenking blad 1). #2022.
 - Petaluma (antwoordbladen): voortekening 2 gelezen als 0 (166 keer), 6/8 als 3/4 (162 keer).
 - Halve koppen: dunne handgeschreven halven (Sneeuwwals, Perihelion); een deel van de halven zonder stok is de buik van een mol en kan weg. #1984.
