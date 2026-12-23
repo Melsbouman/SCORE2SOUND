@@ -197,7 +197,22 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
     return { links: volg(-1), rechts: volg(1) };
   };
 
-  return koppenPerBalk.map((koppen) => koppen.map((noot) => {
+  // Of er vlak bij een kop iets staat dat een stok kan zijn: een smalle verticale streep van bijna twee lijnafstanden.
+  const staatStokBij = ({ x, y }) => {
+    for (let k = Math.round(x - ia * 1.3); k <= x + ia * 1.3; k += 1) {
+      let [lengte, wit] = [0, 0];
+      for (let r = Math.round(y - ia * 4.5); r <= y + ia * 4.5; r += 1) {
+        if (zwart(k, r) || zwart(k + 1, r)) {
+          lengte += 1 + wit;
+          wit = 0;
+          if (lengte >= ia * 1.7) return true;
+        } else if ((wit += 1) > ia * 0.25) [lengte, wit] = [0, 0];
+      }
+    }
+    return false;
+  };
+
+  const uitkomst = koppenPerBalk.map((koppen) => koppen.map((noot) => {
     const uit = { ...noot };
     const yKop = noot.y;
     if (noot.soort === 'heel') {
@@ -256,4 +271,13 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
     }
     return uit;
   }));
+  // Op geschreven bladen lijkt een hele noot op een halve. Staat er nergens bij de kop een stok, ook geen losse,
+  // geen punt en geen andere kop vlak ernaast, dan is het een hele. Vallen op dit blad veel stokken weg (zwarte
+  // noten zonder stok), dan zegt een ontbrekende stok niets en blijft het een halve.
+  const lossen = uitkomst.flatMap((koppen) => koppen.filter((noot) => noot.soort === 'half' && !noot.stok && !noot.punt
+    && !koppen.some((k) => Math.abs(k.x - noot.x) > ia * 0.6 && Math.abs(k.x - noot.x) < ia * 3) && !staatStokBij(noot)));
+  const zwarte = uitkomst.flat().filter((noot) => noot.soort === 'zwart');
+  if (zwarte.filter((noot) => !noot.stok).length > zwarte.length * 0.12) return uitkomst;
+  for (const noot of lossen) Object.assign(noot, { soort: 'heel', duur: 1920 });
+  return uitkomst;
 }

@@ -345,6 +345,22 @@ test('duren: een scheve stok wordt tot aan de waardestreep gevolgd', () => {
   assert.deepEqual(noten.map((noot) => noot.duur), [240, 240]);
 });
 
+test('een halve zonder stok is een hele, behalve op een blad waar veel stokken wegvallen', () => {
+  const zw = zwartWit(bladMetNoten());
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const [koppen] = zoekNootkoppen(kaal, raster, schaal);
+  // De hele noot rechts wordt als halve kop aangeleverd, zoals op geschreven bladen gebeurt.
+  const gelezen = koppen.map((kop, i) => (i === koppen.length - 1 ? { ...kop, soort: 'half' } : kop));
+  const [goed] = bepaalDuren(kaal, raster, schaal, [gelezen]);
+  assert.deepEqual([goed.at(-1).soort, goed.at(-1).duur], ['heel', 1920]);
+  assert.deepEqual([goed.at(-2).soort, goed.at(-2).duur], ['half', 1440], 'met stok en punt blijft het een halve');
+  // Een zwarte kop op een lege plek heeft geen stok: dan zegt een ontbrekende stok niets.
+  const [vaag] = bepaalDuren(kaal, raster, schaal, [[{ ...koppen[0], x: 1000 }, ...gelezen]]);
+  assert.deepEqual([vaag.at(-1).soort, vaag.at(-1).duur], ['half', 960]);
+});
+
 // Bij het weghalen van de notenbalklijnen blijft er soms een gaatje in de stok, vlak boven de kop.
 test('duren: een gaatje in de stok vlak boven de kop wordt overbrugd', () => {
   const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
