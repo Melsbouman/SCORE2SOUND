@@ -1117,8 +1117,7 @@ export function start(app) {
         optie.textContent = label;
         sleutelMenu.append(optie);
       }
-      const bronPartij = app.stand.partituur.partijen
-        .find((partij) => partij.maten.some((maat) => maat.index === gekozenMaat));
+      const bronPartij = partijVanKeuze();
       const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, gekozenMaat) : null;
       sleutelMenu.value = `${huidigeSleutel?.teken ?? 'G'}/${huidigeSleutel?.lijn ?? 2}`;
       sleutelMenu.disabled = !bronPartij;

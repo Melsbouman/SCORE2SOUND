@@ -296,3 +296,14 @@ test('een maat uit de ene partij plak je op de maat in de andere partij', async 
   klik('Plak de gekopieerde maten op de gekozen maat');
   assert.deepEqual([stappen(0, 1), stappen(1, 1)], [['G'], ['rust']]);
 });
+
+test('de sleutel geldt voor de partij waarin de maat gekozen is', async () => {
+  const { app, knop } = await tweePartijen();
+  app.meld('kies-maat', { maat: 1, partijId: 'p2' });
+  const menu = knop('Sleutel vanaf de gekozen maat');
+  menu.value = 'F/4';
+  menu.luisteraars.change();
+  const [eerste, tweede] = app.stand.partituur.partijen.map((partij) => JSON.stringify(partij));
+  assert.equal(eerste.includes('"teken":"F"'), false);
+  assert.equal(tweede.includes('"teken":"F"'), true);
+});
