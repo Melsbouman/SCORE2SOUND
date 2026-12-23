@@ -129,3 +129,32 @@ test('rechtop: één los lijntje in de vouw houdt het knippen niet tegen, een ba
   const breed = maakBlad({ breedte: 1500, hoogte: 1100, balken: 1, rechts: 1400 }).beeld;
   assert.equal(zetRechtop(breed).length, 1);
 });
+
+// Een vel met vier bladzijden: twee naast elkaar, met daaronder nog eens twee. Elk blok heeft een eigen aantal balken, zodat
+// de volgorde te controleren is.
+function vierOpEenVel(aantallen) {
+  // De rechter bladzijden staan iets lager, zoals op een scan: precies even hoog zou elke regel links en rechts één balk zijn.
+  const bladen = aantallen.map((balken, i) => maakBlad({ balken, breedte: 1200, hoogte: 800, boven: 60 + (i % 2) * 40, afstandBalken: 130, lijnafstand: 14 }).beeld);
+  const breedte = 1200 * 2 + 40;
+  const pixels = new Uint8Array(breedte * 1600).fill(255);
+  bladen.forEach((beeld, i) => {
+    const [kolom, blok] = [i % 2, Math.floor(i / 2)];
+    for (let y = 0; y < 800; y += 1) pixels.set(beeld.pixels.subarray(y * 1200, (y + 1) * 1200), (blok * 800 + y) * breedte + kolom * 1240);
+  });
+  return { breedte, hoogte: 1600, pixels };
+}
+
+test('rechtop: vier bladzijden op een liggend vel komen in leesvolgorde terug', () => {
+  const uit = zetRechtop(vierOpEenVel([3, 4, 5, 3]));
+  assert.deepEqual(uit.map((b) => b.herkomst.helft), ['linksboven', 'rechtsboven', 'linksonder', 'rechtsonder']);
+  assert.deepEqual(uit.map(aantalBalken), [3, 4, 5, 3]);
+});
+
+test('rechtop: een liggende bladzijde met brede balken en een ruimte halverwege blijft heel', () => {
+  const { beeld } = maakBlad({ breedte: 2400, hoogte: 1600, balken: 3, boven: 60, afstandBalken: 130, lijnafstand: 14, rechts: 2300 });
+  const onderblok = maakBlad({ breedte: 2400, hoogte: 800, balken: 3, boven: 60, afstandBalken: 130, lijnafstand: 14, rechts: 2300 }).beeld;
+  beeld.pixels.set(onderblok.pixels, 800 * 2400);
+  const uit = zetRechtop(beeld);
+  assert.equal(uit.length, 1);
+  assert.equal(uit[0].pixels, beeld.pixels);
+});

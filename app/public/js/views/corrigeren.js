@@ -10,6 +10,7 @@ import {
   keurGoed,
 } from '/src/model/corrigeren.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
+import { dubbeleTonen } from '/src/model/noten-bewerken.mjs';
 
 const DUUR_OPTIES = [
   ['Hele', 1920],
@@ -24,6 +25,7 @@ const DUUR_OPTIES = [
 export function start(app) {
   const vlak = document.getElementById('corrigeren');
   let gekozen = null;
+  let weigering = '';
 
   function maakKnop(naam, actie) {
     const knop = document.createElement('button');
@@ -47,6 +49,13 @@ export function start(app) {
   }
 
   function pas(nieuw) {
+    // Een akkoord krijgt nooit twee keer dezelfde toon.
+    if (dubbeleTonen(nieuw) > dubbeleTonen(app.stand.partituur)) {
+      weigering = 'Deze toonhoogte staat al in het akkoord.';
+      teken();
+      return;
+    }
+    weigering = '';
     app.zet({
       partituur: nieuw,
       meldingen: vernieuwMeldingen(app.stand.meldingen, nieuw, app.stand.partituur),
@@ -162,6 +171,12 @@ export function start(app) {
       element.zekerheid < 0.8 ? ' (onzeker)' : ''
     }`;
     vlak.append(omschrijving);
+    if (weigering) {
+      const melding = document.createElement('p');
+      melding.setAttribute('role', 'status');
+      melding.textContent = weigering;
+      vlak.append(melding);
+    }
 
     if (element.soort === 'noot') {
       vlak.append(maakKnoppen([
@@ -237,6 +252,7 @@ export function start(app) {
 
   app.op('partituur', teken);
   app.op('kies-noot', ({ id }) => {
+    if (id !== gekozen) weigering = '';
     gekozen = id;
     teken();
   });
