@@ -22,6 +22,7 @@ import { leesMeermaatsAantallen } from './cijfers.mjs';
 import { leesTriolen } from './groepcijfers.mjs';
 import { zoekHokjes } from './hokjes.mjs';
 import { bouwPartituur } from './opbouw.mjs';
+import { vindSystemen } from './systemen.mjs';
 import { herstelHerkenning } from '../model/herstel.mjs';
 import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
@@ -107,7 +108,7 @@ export function herkenPagina(origineel) {
   const aantallen = leesMeermaatsAantallen(kaal, raster, schaal, rusten);
   const triolen = leesTriolen(kaal, raster, schaal, noten);
   const hokjes = zoekHokjes(kaal, raster, schaal);
-  return { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes };
+  return { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes, systemen: vindSystemen(zw, raster, schaal, maten) };
 }
 
 // Een melding over de herkenning zelf (zoals de server die geeft).
