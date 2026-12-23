@@ -38,7 +38,7 @@ export function maakZoekPunt(kaal, ia) {
         const w = rr - l + 1;
         const h = o - b + 1;
         const vulling = gezien.size / (w * h);
-        if (w >= ia * 0.2 && w <= ia * 0.7 && h >= ia * 0.2 && h <= ia * 0.7 && vulling >= 0.5 && Math.abs((b + o) / 2 - y) <= ia * 0.3) return true;
+        if (w >= ia * 0.2 && w <= ia * 0.8 && h >= ia * 0.2 && h <= ia * 0.8 && (vulling >= 0.65 || (vulling >= 0.5 && w <= ia * 0.7 && h <= ia * 0.7)) && Math.abs((b + o) / 2 - y) <= ia * 0.3) return true;
         // Iets dat links van het zoekvak begint hoort bij de noot zelf (de stok, de kop): de punt staat daar verder rechts.
         if (l < x0) continue;
         return false;
