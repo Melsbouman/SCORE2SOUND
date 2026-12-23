@@ -337,11 +337,18 @@ test('rusten: een stok met een vlag of met de kop onderaan is geen kwartrust van
   assert.equal(zoek(42, 62).length, 0); // kop onderaan
 });
 
-// Een akkoord zonder zijn stok (een dun stukje boven, dan koppen boven elkaar) lijkt op zo'n rust, maar is bijna overal breed.
-test('rusten: koppen boven elkaar zijn geen kwartrust van een oude druk', () => {
-  const breedtes = [[0, 11, 3], [11, 29, 18], [29, 31, 12], [31, 56, 18], [56, 58, 11], [58, 66, 18]];
-  const labels = new Int32Array(40 * 66);
-  for (const [van, tot, b] of breedtes) for (let y = van; y < tot; y += 1) for (let x = 10; x < 10 + b; x += 1) labels[y * 40 + x] = 1;
-  const vorm = { id: 1, links: 10, rechts: 27, boven: 0, onder: 65 };
-  assert.equal(zoekOudeKwarten([vorm], labels, 40, { lijnen: [{ a: 0, b: 0 }] }, ia).length, 0);
+// Een akkoord met een gebroken stok lijkt op zo'n rust, maar is over de halve hoogte breed en heeft de stok erboven.
+// Een teken boven een echte rust telt niet.
+test('rusten: koppen boven elkaar met een stok erboven zijn geen kwartrust van een oude druk', () => {
+  const zoek = (breedtes, stok) => {
+    const labels = new Int32Array(40 * 130);
+    for (const [van, tot, b] of breedtes) for (let y = van; y < tot; y += 1) for (let x = 10; x < 10 + b; x += 1) labels[(60 + y) * 40 + x] = 1;
+    if (stok) for (let y = 20; y < 52; y += 1) for (let x = 10; x < 18; x += 1) labels[y * 40 + x] = 2;
+    const vorm = { id: 1, links: 10, rechts: 29, boven: 60, onder: 125 };
+    return zoekOudeKwarten([vorm], labels, 40, { lijnen: [{ a: 60, b: 0 }] }, ia).length;
+  };
+  const rust = [[0, 26, 8], [26, 44, 20], [44, 52, 10], [52, 62, 14], [62, 66, 6]];
+  const akkoord = [[0, 11, 3], [11, 29, 18], [29, 31, 12], [31, 56, 18], [56, 58, 11], [58, 66, 18]];
+  assert.equal(zoek(rust, true), 1);
+  assert.equal(zoek(akkoord, true), 0);
 });
