@@ -22,6 +22,10 @@ const SOORTEN = [['zwart', 'kop-zwart'], ['half', 'kop-half'], ['heel', 'kop-hee
 // maakKopScore). Zo'n sjabloon past ook op het rondje van een mol of het vakje van een herstellingsteken; daarom moet het gewone
 // sjabloon op die plek ook redelijk passen (GEWOON_DREMPEL). Bij een hele kop gaf de buitenrand alleen te veel valse koppen.
 const GEWOON_DREMPEL = 0.7;
+// Een halve kop met een dikke rand: zo goed moet een sjabloon nog passen, en zoveel wit moet erin zitten.
+// (Onder 10 pixels lijnafstand is zo'n gaatje niet meer te onderscheiden van wit naast de kop.)
+const DREMPEL_DIKKE_RAND = 0.65;
+const GAT_DIKKE_RAND = 0.13;
 // Hoe dicht een open kop bij de drempel moet komen om ook een paar pixels hoger en lager te proberen.
 const BIJNA = 0.12;
 // Een derde kans voor een halve kop: op en tegen een notenbalklijn blijft er na het weghalen van de lijn weinig van een dunne
@@ -86,8 +90,9 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
   const randZwart = (x, y, richting, ruim) => { for (let d = 0; d <= (ruim ? speling : 0); d += 1) if (zwart(x + d * richting, y)) return true; return false; };
 
   // Een kop ver buiten de balk (vanaf de tweede hulplijn) heeft hulplijnen tussen zich en de balk: dunne horizontale lijnen die
-  // aan beide kanten wat buiten de kop uitsteken. Zonder die lijnen is het iets anders (een repetitiecijfer, een letter).
-  const heeftHulplijnen = (balk, x, stap, kopBreedte) => {
+  // aan beide kanten wat buiten de kop uitsteken. Zonder die lijnen is het iets anders (een repetitiecijfer, een letter). Bij een
+  // open kop eisen we beide kanten echt, anders is de tweede p van pp een halve noot.
+  const heeftHulplijnen = (balk, x, stap, kopBreedte, open) => {
     const richting = stap < 0 ? -1 : 1;
     const eerste = stap < 0 ? -2 : 10;
     const laatste = stap < 0 ? Math.ceil(stap / 2) * 2 : Math.floor(stap / 2) * 2;
@@ -99,7 +104,7 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
         let r = Math.round(x);
         while (zwart(l - 1, y + dy) && x - l < ia * 2) l -= 1;
         while (zwart(r + 1, y + dy) && r - x < ia * 2) r += 1;
-        if (r - l + 1 >= kopBreedte * 1.15) gevonden = true;
+        if (r - l + 1 >= kopBreedte * 1.15 && (!open || (l < x - kopBreedte / 2 && r > x + kopBreedte / 2))) gevonden = true;
       }
       if (!gevonden) return false;
     }
@@ -156,6 +161,41 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     }
     return d;
   };
+  // Staat er van y1 tot y2 een (bijna) ononderbroken lijn rond kolom x?
+  const doorlopend = (x, y1, y2) => {
+    const marge = Math.max(2, Math.round(ia * 0.2));
+    const boven = Math.round(Math.min(y1, y2));
+    const onder = Math.round(Math.max(y1, y2));
+    let raak = 0;
+    for (let y = boven; y <= onder; y += 1) {
+      for (let d = -marge; d <= marge; d += 1) if (inkt(x + d, y)) { raak += 1; break; }
+    }
+    return raak >= (onder - boven + 1) * 0.9;
+  };
+  // Een stok die niet schuin staat: links omlaag of rechts omhoog, tot twee en een halve lijnafstand.
+  const heeftRechteStok = (links, y, kopBreedte) => doorlopend(links, y + Math.round(ia * 0.5), y + Math.round(ia * 2.5))
+    || doorlopend(links + kopBreedte - 1, y - Math.round(ia * 0.5), y - Math.round(ia * 2.5));
+  // Een stok is dun. Het lijf van een kwartrust is dat niet: daar is de strook breder dan een halve lijnafstand. Heel lange
+  // stroken zijn notenbalklijnen en tellen niet mee.
+  const isDun = (x, y1, y2) => {
+    const marge = Math.max(2, Math.round(ia * 0.2));
+    let rijen = 0;
+    let dik = 0;
+    for (let y = Math.round(Math.min(y1, y2)); y <= Math.round(Math.max(y1, y2)); y += 1) {
+      const d = [0, -1, 1, -2, 2, -3, 3].find((v) => Math.abs(v) <= marge && inkt(x + v, y));
+      if (d === undefined) continue;
+      let l = x + d; while (inkt(l - 1, y) && x - l < ia * 2) l -= 1;
+      let r = x + d; while (inkt(r + 1, y) && r - x < ia * 2) r += 1;
+      if (r - l + 1 >= ia * 2) continue;
+      rijen += 1;
+      if (r - l + 1 > ia * 0.55) dik += 1;
+    }
+    return dik <= rijen * 0.3;
+  };
+  const heeftDunneStok = (links, y, kopBreedte) => [[links, 1], [links + kopBreedte - 1, -1]].some(([x, richting]) => {
+    const [y1, y2] = [y + richting * Math.round(ia * 0.8), y + richting * Math.round(ia * 2.5)];
+    return doorlopend(x, y1, y2) && isDun(x, y1, y2);
+  });
   // Precies een stok: rechts omhoog of links omlaag, en aan de andere kant van de kop geen rechte lijn. Een mol of een
   // herstellingsteken heeft zijn lijn links omhoog, en tussen twee stokken onder een waardestreep staat geen halve noot.
   const heeftStok = (links, y, kopBreedte) => {
@@ -193,12 +233,69 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     }
     return false;
   };
+  // Hoeveel ingesloten wit zit er samen rond het midden (in lijnafstanden in het kwadraat)? Een halve kop met een dikke rand
+  // heeft alleen een smal schuin gaatje, dat een notenbalklijn vaak in tweeën deelt.
+  const gatOpp = (mx, my) => {
+    const gezien = new Set();
+    let som = 0;
+    for (let sy = Math.round(my - ia * 0.3); sy <= my + ia * 0.3; sy += 1) {
+      for (let sx = Math.round(mx - ia * 0.35); sx <= mx + ia * 0.35; sx += 1) {
+        if (inkt(sx, sy) || gezien.has(sy * breedte + sx)) continue;
+        const rij = [[sx, sy]];
+        gezien.add(sy * breedte + sx);
+        let n = 0;
+        let dicht = true;
+        while (rij.length && dicht) {
+          const [px, py] = rij.pop();
+          n += 1;
+          if (Math.abs(px - mx) > ia * 0.65 || Math.abs(py - my) > ia * 0.5) dicht = false;
+          for (const [qx, qy] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]]) {
+            if (inkt(qx, qy) || gezien.has(qy * breedte + qx)) continue;
+            gezien.add(qy * breedte + qx);
+            rij.push([qx, qy]);
+          }
+        }
+        // Een paar witte pixels in een korrelige kop tellen niet.
+        if (dicht && n >= 3) som += n;
+      }
+    }
+    return som / (ia * ia);
+  };
   // Een dikke strook die vlak boven of onder de kop veel breder is dan de kop: een waardestreep (of tremolo).
   const streepNaast = (mx, my) => {
     const ver = Math.round(ia * 2);
     for (let y = Math.round(my - ia * 0.8); y <= my + ia * 0.8; y += 1) {
       const s = strookRond(mx, y);
       if (s && s.onder - s.boven + 1 >= minDik && loopt(mx, y, -1, ver) + loopt(mx, y, 1, ver) >= ia * 1.5) return true;
+    }
+    return false;
+  };
+
+  // Aan het einde van een (schuine) waardestreep loopt vlak bij het midden een dikke strook ver door; in een kop niet. Op het
+  // beeld met notenbalklijnen, want een streep langs een lijn gaat met die lijn weg; de lijn zelf is te dun om mee te tellen.
+  const dikOp = (x, y) => {
+    if (!inkt(x, y)) return null;
+    let boven = y; while (inkt(x, boven - 1) && y - boven < ia) boven -= 1;
+    let onder = y; while (inkt(x, onder + 1) && onder - y < ia) onder += 1;
+    if (onder - boven + 1 < minDik) return null;
+    // Een stok die de strook kruist, is hoger dan een lijnafstand: daar blijven we op dezelfde hoogte.
+    return onder - boven + 1 > ia ? y : Math.round((boven + onder) / 2);
+  };
+  const balkEinde = (mx, my) => {
+    const ver = Math.round(ia * 3);
+    for (let y0 = Math.round(my - ia * 0.6); y0 <= my + ia * 0.6; y0 += 1) {
+      let samen = 0;
+      for (const richting of [-1, 1]) {
+        let y = y0;
+        for (let d = 1; d <= ver; d += 1) {
+          const x = mx + richting * d;
+          const volgende = dikOp(x, y) ?? dikOp(x, y - 1) ?? dikOp(x, y + 1);
+          if (volgende === null) break;
+          y = volgende;
+          samen += 1;
+        }
+      }
+      if (dikOp(mx, y0) !== null && samen >= ia * 2) return true;
     }
     return false;
   };
@@ -251,17 +348,38 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
               }
             }
           }
-          if (beste.ja && !(t.soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort: t.soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: metStok || !!t.gewoon });
+          // Ook een zwarte kop die net niet past (korrelige druk) telt met een stok. Die moet hier recht zijn: de schuine staart
+          // onder het bolletje van een achtste rust is geen stok.
+          if (!beste.ja && zw && t.soort === 'zwart' && beste.v >= DREMPEL_MET_STOK) {
+            const links = x - t.ankerX;
+            // Een open kop (halve noot) heeft een gat, en het einde van een waardestreep loopt vanuit het midden ver door.
+            if (heeftDunneStok(links, y, t.breedte) && heeftStok(links, y, t.breedte) && !streepNaast(midden, y) && !heeftGat(midden, y) && !balkEinde(midden, y)) { beste = { v: beste.v, ja: true }; metStok = true; }
+          }
+          // Een kop met een stok en een duidelijk gaatje is een halve noot, ook als de rand zo dik is dat hij zwart lijkt of dat
+          // het halve sjabloon niet past.
+          // Het wit tussen twee schuine waardestrepen is ook ingesloten: aan het einde van een streep (balkEinde) telt het niet.
+          let soort = t.soort;
+          if (zw && ia >= 10 && !t.gewoon && (soort === 'zwart' || (soort === 'half' && !beste.ja)) && beste.v >= DREMPEL_DIKKE_RAND
+            && heeftStok(x - t.ankerX, ky, t.breedte) && gatOpp(midden, ky) >= GAT_DIKKE_RAND && !balkEinde(midden, ky)) {
+            if (!beste.ja) metStok = true;
+            beste = { v: beste.v, ja: true };
+            soort = 'half';
+          }
+          if (beste.ja && !(soort === 'zwart' && inWaardestreep(midden, ky)) && (stap > -2 && stap < 10 || heeftHulplijnen(balk, x - t.ankerX + t.breedte / 2, stap, t.breedte, soort !== 'zwart'))) treffers.push({ x: x - t.ankerX + t.breedte / 2, y: ky, stap, soort, score: beste.v, breedte: t.breedte, hoogte: t.hoogte, tweedeKans: metStok || !!t.gewoon, zwakZwart: metStok && soort === 'zwart' });
         }
       }
     }
     // De beste per plek: overlappende treffers (meer dan een derde van de kleinste) vallen weg. Het tweede halve sjabloon (alleen
     // de buitenrand) is een tweede kans: het vult alleen plekken waar geen gewoon sjabloon past (de buitenrand van een hele
     // kop past er ook op).
-    treffers.sort((a, b) => (a.tweedeKans - b.tweedeKans) || (b.score - a.score));
+    // Een zwarte kop uit de tweede kans komt het laatst: op die plek kan ook een halve kop met alleen een buitenrand staan.
+    treffers.sort((a, b) => (a.tweedeKans - b.tweedeKans) || (!!a.zwakZwart - !!b.zwakZwart) || (b.score - a.score));
     const gekozen = [];
     for (const kandidaat of treffers) {
       const overlapt = gekozen.some((ander) => {
+        // Twee koppen die elkaar voor het grootste deel dekken en minder dan een stap schelen, zijn dezelfde kop nog eens (een
+        // halve plek ernaast). Bij een secunde in een akkoord staan de koppen naast elkaar, aan weerszijden van de stok.
+        if (Math.abs(kandidaat.x - ander.x) < kandidaat.breedte * 0.75 && Math.abs(kandidaat.y - ander.y) < ia * 0.85) return true;
         const ox = Math.min(kandidaat.x + kandidaat.breedte / 2, ander.x + ander.breedte / 2) - Math.max(kandidaat.x - kandidaat.breedte / 2, ander.x - ander.breedte / 2);
         const oy = Math.min(kandidaat.y + kandidaat.hoogte / 2, ander.y + ander.hoogte / 2) - Math.max(kandidaat.y - kandidaat.hoogte / 2, ander.y - ander.hoogte / 2);
         return ox > 0 && oy > 0 && ox * oy > Math.min(kandidaat.breedte * kandidaat.hoogte, ander.breedte * ander.hoogte) / 3;
@@ -286,7 +404,74 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
       for (let yy = o; yy <= n; yy += 1) for (let xx = l; xx <= r; xx += 1) if (zwart(xx, yy)) vol += 1;
       return vol >= (r - l + 1) * (n - o + 1) * 0.88;
     };
-    return gekozen.filter((kop) => kop.soort !== 'zwart' || !isBlokje(kop))
+    // Het haakje van een vlag lijkt op een halve kop: de linkerrand is dan de stok van een zwarte kop verderop. Bij een stok
+    // omlaag hangt de vlag onder die kop (stok links), bij een stok omhoog erboven (stok rechts).
+    const isVlaghaak = (kop) => !!zw && kop.soort === 'half' && gekozen.some((ander) => ander.soort === 'zwart'
+      && [[ander.x - ander.breedte / 2, 1], [ander.x + ander.breedte / 2 - 1, -1]].some(([stokX, richting]) => {
+        const afstand = (kop.y - ander.y) * richting;
+        return Math.abs(kop.x - kop.breedte / 2 - stokX) <= ia * 0.35 && afstand >= ia * 1.3 && afstand <= ia * 4.5
+          && doorlopend(Math.round(stokX), ander.y + richting * Math.round(ia * 0.6), kop.y - richting * Math.round(ia * 0.5));
+      }));
+    // Het bolletje van een achtste (of zestiende) rust lijkt ook op een halve kop: eronder loopt een dunne staart schuin naar
+    // links omlaag. Onder een halve kop staat hoogstens een rechte stok.
+    const heeftRustStaart = (kop) => {
+      const links = Math.round(kop.x - kop.breedte / 2);
+      const van = Math.round(kop.y + ia * 0.7);
+      const tot = Math.round(kop.y + ia * 1.5);
+      let x = links + kop.breedte - 1 + Math.round(ia * 0.3);
+      while (x > links && !zwart(x, van)) x -= 1;
+      if (x <= links) return false;
+      const begin = x;
+      for (let y = van + 1; y <= tot; y += 1) {
+        // De volgende rij: recht eronder of iets naar links.
+        const volgende = [0, -1, -2, 1].find((d) => zwart(x + d, y));
+        if (volgende === undefined) return false;
+        x += volgende;
+        let l = x; while (zwart(l - 1, y) && x - l < ia) l -= 1;
+        let r = x; while (zwart(r + 1, y) && r - x < ia) r += 1;
+        if (r - l + 1 > ia * 0.5) return false;
+        x = Math.round((l + r) / 2);
+      }
+      return begin - x >= ia * 0.25;
+    };
+    const isRustbol = (kop) => !!zw && kop.soort === 'half' && !heeftRechteStok(Math.round(kop.x - kop.breedte / 2), kop.y, kop.breedte) && heeftRustStaart(kop);
+    // De zwarte strook in kolom x die (ongeveer) op hoogte y ligt, als [boven, onder].
+    const kolom = (x, y) => {
+      const d = [0, -1, 1, -2, 2].find((v) => zwart(x, y + v));
+      if (d === undefined) return null;
+      let o = y + d; while (zwart(x, o - 1) && y - o < ia * 2) o -= 1;
+      let n = y + d; while (zwart(x, n + 1) && n - y < ia * 2) n += 1;
+      return [o, n];
+    };
+    // Een stuk van een (schuine) waardestreep: vanuit het midden loopt een even dikke strook veel verder door dan een kop breed
+    // is. Of een kort streepje van een zestiende: laag, met een recht afgesneden eind in plaats van een ronding.
+    const isBalkStuk = (kop) => {
+      const mx = Math.round(kop.x);
+      const midden = kolom(mx, kop.y);
+      if (!midden) return false;
+      const dik = midden[1] - midden[0] + 1;
+      if (dik < ia * 0.5 || dik > ia * 1.4) return false;
+      const kant = (richting) => {
+        const hoogtes = [];
+        let y = Math.round((midden[0] + midden[1]) / 2);
+        for (let d = 1; d <= ia * 2.5; d += 1) {
+          const s = kolom(mx + richting * d, y);
+          const h = s ? s[1] - s[0] + 1 : 0;
+          if (h < dik * 0.3 || h > dik * 1.35) return { hoogtes, open: h < dik * 0.3 };
+          hoogtes.push(h);
+          y = Math.round((s[0] + s[1]) / 2);
+        }
+        return { hoogtes, open: false };
+      };
+      const kanten = [kant(-1), kant(1)];
+      const gelijk = (k) => { const i = k.hoogtes.findIndex((h) => h < dik * 0.7); return i < 0 ? k.hoogtes.length : i; };
+      if (gelijk(kanten[0]) + gelijk(kanten[1]) + 1 >= ia * 2) return true;
+      const hoog = Math.max(dik, ...kanten[0].hoogtes, ...kanten[1].hoogtes);
+      if (hoog > ia * 0.9) return false;
+      const rand = Math.max(1, Math.round(ia * 0.15));
+      return kanten.some((k) => k.open && k.hoogtes.length > rand + ia * 0.3 && k.hoogtes[k.hoogtes.length - 1 - rand] >= hoog * 0.85);
+    };
+    return gekozen.filter((kop) => (kop.soort !== 'zwart' || (!isBlokje(kop) && !isBalkStuk(kop))) && !isVlaghaak(kop) && !isRustbol(kop))
       .sort((a, b) => a.x - b.x).map(({ x, y, stap, soort, score: s }) => ({ x: Math.round(x), y, stap, soort, score: Math.round(s * 1000) / 1000 }));
   });
 }
