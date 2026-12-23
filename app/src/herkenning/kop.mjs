@@ -231,7 +231,32 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
       // blad dat net iets scheef ligt).
       if (onder - boven >= 10.5 && ((boven <= -1.2 && onder >= 9.5) || (scores.G >= 0.75 && boven <= -0.7 && onder >= 8.5))) soort = 'G';
       else if (onder - boven >= 5.5 && onder - boven <= 9.8 && boven >= -2.6 && onder <= 10.5) soort = scores.F >= scores.C ? 'F' : 'C';
-      if (!soort || scores[soort] < 0.55) return null;
+      // Een met de hand geschreven G-sleutel lijkt weinig op het sjabloon. Aan zijn vorm is hij dan toch te herkennen: hij steekt
+      // ver boven en onder de balk uit, is smal, en een lijn van boven naar onder door zijn krul kruist hem minstens drie keer
+      // (een maatstreep, accolade of noot haalt dat niet).
+      const krullen = () => {
+        let meest = 0;
+        for (let x = kader.links; x <= kader.rechts; x += 1) {
+          let keer = 0;
+          let vorige = false;
+          for (let y = kader.boven; y <= kader.onder; y += 1) {
+            const nu = inSleutel(x, y);
+            if (nu && !vorige) keer += 1;
+            vorige = nu;
+          }
+          meest = Math.max(meest, keer);
+        }
+        return meest >= 3;
+      };
+      const maat = (kader.rechts - kader.links + 1) / ia;
+      const geschreven = boven <= -1.2 && onder >= 9.5 && onder - boven >= 11 && onder - boven <= 14.5
+        && maat >= 1.3 && maat <= 3 && scores.G >= 0.35 && krullen();
+      // Snijdt de scan de linkerrand af, dan blijft van een G-sleutel soms alleen de onderste helft over: die begint links van
+      // de notenbalk en steekt onder de balk uit, wat een F- of C-sleutel niet doet.
+      const afgesneden = kader.links <= balk.links - ia * 0.4 && boven >= 2 && boven <= 4.5 && onder >= 10.4 && onder <= 13
+        && maat >= 0.9 && maat <= 2 && scores.G >= 0.5;
+      if (geschreven || afgesneden) soort = 'G';
+      else if (!soort || scores[soort] < 0.55) return null;
       // Een C-sleutel begint met een dikke balk over (vrijwel) zijn hele hoogte. Zonder die balk zijn het de mollen van een
       // regel die zonder sleutel gedrukt is. De balk kan een losse vorm zijn, net te smal om zelf als eerste te tellen.
       let zonderBalk = false;

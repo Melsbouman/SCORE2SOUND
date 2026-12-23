@@ -355,3 +355,39 @@ test('een wat lagere G-sleutel wordt nog herkend', () => {
   const kop = leesBalk(({ y, stempel }) => { stempel('sleutel-g', 110, y(6), ia * 0.78); });
   assert.equal(kop.sleutel?.soort, 'G');
 });
+
+const GESCHREVEN_G = [
+  [-0.6, 10.5], [-0.2, 11.3], [0.3, 10.8], [0.2, 8], [-0.1, 3], [-0.2, 0], [0.2, -2.5], [0.6, -1], [0.3, 1], [-0.8, 4],
+  [-0.9, 6], [-0.3, 8], [0.6, 7.8], [0.9, 6], [0.4, 4.5], [-0.2, 5], [-0.3, 6],
+];
+
+// Een scan die de linkerrand afsnijdt laat van de G-sleutel alleen de onderste helft over, links van de balk.
+test('balkkop: een half afgesneden G-sleutel aan de rand wordt gelezen', () => {
+  const kop = leesBalk(({ zet, y }) => {
+    const t = sjabloon('sleutel-g', ia);
+    for (let dy = 0; dy < t.hoogte; dy += 1) {
+      for (let dx = 0; dx < t.breedte; dx += 1) {
+        const x = 75 - t.ankerX + dx;
+        const py = y(6) - t.ankerY + dy;
+        if (t.pixels[dy * t.breedte + dx] && x >= 88 && py >= y(3.5)) zet(x, py);
+      }
+    }
+  });
+  assert.equal(kop.sleutel?.soort, 'G');
+});
+
+// Een met de hand geschreven G-sleutel: dezelfde bouw (staart, stok, krul) maar een andere vorm dan het sjabloon.
+test('balkkop: een geschreven G-sleutel wordt aan zijn vorm herkend', () => {
+  const kop = leesBalk(({ zet, y }) => {
+    const punten = GESCHREVEN_G.map(([dx, stap]) => [120 + dx * ia + stap * ia * 0.15, y(0) + (stap * ia) / 2]);
+    for (let i = 1; i < punten.length; i += 1) {
+      const [x0, y0] = punten[i - 1];
+      const [x1, y1] = punten[i];
+      const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
+      for (let k = 0; k <= n; k += 1) {
+        for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) zet(x0 + ((x1 - x0) * k) / n + a, y0 + ((y1 - y0) * k) / n + b);
+      }
+    }
+  });
+  assert.equal(kop.sleutel?.soort, 'G');
+});
