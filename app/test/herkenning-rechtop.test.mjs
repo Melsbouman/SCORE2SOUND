@@ -158,3 +158,22 @@ test('rechtop: een liggende bladzijde met brede balken en een ruimte halverwege 
   assert.equal(uit.length, 1);
   assert.equal(uit[0].pixels, beeld.pixels);
 });
+
+// Twee stukken onder elkaar op een staand vel.
+function onderElkaar(boven, onder) {
+  const bladen = [boven, onder].map((keuze) => maakBlad({ breedte: 1200, hoogte: 900, boven: 60, ...keuze }).beeld);
+  const pixels = new Uint8Array(1200 * 1800).fill(255);
+  bladen.forEach((beeld, i) => pixels.set(beeld.pixels, i * 900 * 1200));
+  return { breedte: 1200, hoogte: 1800, pixels };
+}
+
+test('rechtop: een vel met onderaan een stuk op een andere maat wordt in stroken geknipt', () => {
+  const uit = zetRechtop(onderElkaar({ balken: 3, lijnafstand: 20, afstandBalken: 180 }, { balken: 4, lijnafstand: 12, afstandBalken: 130 }));
+  assert.deepEqual(uit.map((b) => b.herkomst.helft), ['strook1', 'strook2']);
+  assert.deepEqual(uit.map(aantalBalken), [3, 4]);
+});
+
+test('rechtop: een vel met een grote ruimte en overal dezelfde maat blijft heel', () => {
+  const uit = zetRechtop(onderElkaar({ balken: 3, lijnafstand: 16, afstandBalken: 150 }, { balken: 3, lijnafstand: 16, afstandBalken: 150 }));
+  assert.equal(uit.length, 1);
+});
