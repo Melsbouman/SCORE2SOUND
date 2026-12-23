@@ -247,7 +247,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
     const puntY = Math.round(yKop + ((puntStap - noot.stap) * ia) / 2);
     // Na de kop (en een stok omhoog aan de rechterkant) begint het zoeken.
     const x0 = Math.round(noot.x + kop.breedte / 2 + Math.max(2, ia * 0.2));
-    if (zoekPunt(x0, x0 + Math.round(ia * 0.9), puntY)) {
+    // Bij halve noten staat de punt in sommige lettertypen verder van de kop.
+    if (zoekPunt(x0, x0 + Math.round(ia * (noot.soort === 'half' ? 1.8 : 0.9)), puntY)) {
       uit.punt = true;
       uit.duur = Math.round(uit.duur * 1.5);
     }
