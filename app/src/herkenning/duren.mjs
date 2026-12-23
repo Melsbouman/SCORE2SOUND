@@ -90,7 +90,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
   const zoekPunt = maakZoekPunt(kaal, ia);
   // De langste verticale strook in een paar kolommen, vanaf rij y in richting stap (-1 omhoog, 1 omlaag). Een stok van één
   // pixel breed wiebelt op een scan tussen twee kolommen: we volgen daarom een band van twee kolommen (x en x + 1).
-  const strook = (kolommen, y, stap) => {
+  // Met `mee` schuift de band zoveel pixels met een scheve stok mee.
+  const strook = (kolommen, y, stap, mee = 0) => {
     let beste = { x: kolommen[0], lengte: 0, eind: y };
     for (const x of kolommen) {
       let p = y;
@@ -99,14 +100,19 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       // Hoeveel zwart er in elke kolom van de band zat: de stok is de kolom met het meeste.
       let inX = 0;
       let inX1 = 0;
+      let k = x;
       while (p >= 0 && p < hoogte && leeg <= 1) {
-        const a = zwart(x, p);
-        const b = zwart(x + 1, p);
+        if (mee && !zwart(k, p) && !zwart(k + 1, p)) {
+          if (zwart(k - 1, p) && x - k < mee) k -= 1;
+          else if (zwart(k + 2, p) && k - x < mee) k += 1;
+        }
+        const a = zwart(k, p);
+        const b = zwart(k + 1, p);
         if (a || b) { laatste = p; leeg = 0; inX += a ? 1 : 0; inX1 += b ? 1 : 0; } else leeg += 1;
         p += stap;
       }
       const lengte = Math.abs(laatste - y);
-      if (lengte > beste.lengte) beste = { x: inX >= inX1 ? x : x + 1, lengte, eind: laatste };
+      if (lengte > beste.lengte) beste = { x: inX >= inX1 ? k : k + 1, lengte, eind: laatste };
     }
     return beste;
   };
@@ -203,18 +209,34 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       // Eén kolom extra naar buiten staat achteraan: die telt alleen als hij echt langer is (een kop die iets te ver naar binnen
       // geschat is), zodat de gewone kolommen bij gelijke lengte voorgaan.
       const kolommen = (rand, binnen) => [...Array.from({ length: marge + 3 }, (_, i) => rand + binnen * (i - 2)), rand - binnen * 3];
-      const op = strook(kolommen(rechtsKant, -1), Math.round(yKop - kop.hoogte * 0.25), -1);
-      const neer = strook(kolommen(linksKant, 1), Math.round(yKop + kop.hoogte * 0.25), 1);
-      const stok = op.lengte >= neer.lengte ? { ...op, richting: 'op', stap: -1 } : { ...neer, richting: 'neer', stap: 1 };
+      const zoekStok = (mee) => {
+        const op = strook(kolommen(rechtsKant, -1), Math.round(yKop - kop.hoogte * 0.25), -1, mee);
+        const neer = strook(kolommen(linksKant, 1), Math.round(yKop + kop.hoogte * 0.25), 1, mee);
+        return op.lengte >= neer.lengte ? { ...op, richting: 'op', stap: -1 } : { ...neer, richting: 'neer', stap: 1 };
+      };
+      const stok = zoekStok(0);
+      const strepenBij = (s) => telWaardestrepen(s.x, s.eind, s.stap, Math.min(ia * 2.5, Math.abs(s.eind - yKop) - ia * 0.6));
       if (stok.lengte >= ia * 2) uit.stok = { richting: stok.richting, x: stok.x, eind: stok.eind };
       if (noot.soort === 'half') {
         uit.duur = 960;
       } else {
         let delingen = 0;
         if (uit.stok) {
-          delingen = telWaardestrepen(stok.x, stok.eind, stok.stap, Math.min(ia * 2.5, Math.abs(stok.eind - yKop) - ia * 0.6));
+          delingen = strepenBij(stok);
           if (delingen > 0) uit.balk = balkBereik(stok.x, stok.eind, stok.stap);
           if (delingen === 0) delingen = telVlaggen(stok.x, stok.eind, stok.stap);
+        }
+        // Niets gevonden: een scheve stok kan vlak voor de waardestreep de band uit zijn gelopen. Alleen een streep telt dan;
+        // een rafel aan het eind van de stok is geen vlag.
+        if (delingen === 0) {
+          const scheef = zoekStok(2);
+          if (scheef.lengte > stok.lengte && scheef.lengte >= ia * 2) {
+            delingen = strepenBij(scheef);
+            if (delingen > 0) {
+              uit.stok = { richting: scheef.richting, x: scheef.x, eind: scheef.eind };
+              uit.balk = balkBereik(scheef.x, scheef.eind, scheef.stap);
+            }
+          }
         }
         uit.duur = 480 / 2 ** delingen;
         uit.delingen = delingen;
@@ -225,7 +247,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
     const puntY = Math.round(yKop + ((puntStap - noot.stap) * ia) / 2);
     // Na de kop (en een stok omhoog aan de rechterkant) begint het zoeken.
     const x0 = Math.round(noot.x + kop.breedte / 2 + Math.max(2, ia * 0.2));
-    if (zoekPunt(x0, x0 + Math.round(ia * 0.9), puntY)) {
+    // Bij halve noten staat de punt in sommige lettertypen verder van de kop.
+    if (zoekPunt(x0, x0 + Math.round(ia * (noot.soort === 'half' ? 1.8 : 0.9)), puntY)) {
       uit.punt = true;
       uit.duur = Math.round(uit.duur * 1.5);
     }

@@ -302,6 +302,23 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
     return false;
   };
 
+  // Welk deel van het vierkant rond (mx, my) met deze halve zijde is zwart?
+  const vol = (mx, my, half) => {
+    let donker = 0;
+    for (let dy = -half; dy <= half; dy += 1) for (let dx = -half; dx <= half; dx += 1) if ((zw ? inkt : zwart)(mx + dx, my + dy)) donker += 1;
+    return donker / (2 * half + 1) ** 2;
+  };
+  // Is de smalle plek bij (mx, y) geen kop? Bij een lus van een cijfer in de maatsoort staat de rest van het cijfer erboven
+  // of eronder; in een stuk wit tussen dikke strepen en koppen zijn de vier hoeken rondom zwart, bij een ovaal wit.
+  const geenKop = (mx, y) => {
+    const groot = Math.round(ia * 0.5);
+    const ver = Math.round(ia * 1.25);
+    if (vol(mx, y - ver, groot) > 0.3 || vol(mx, y + ver, groot) > 0.5) return true;
+    let hoeken = 0;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) hoeken += vol(mx + sx * Math.round(ia * 0.75), y + sy * Math.round(ia * 0.55), Math.floor(ia * 0.15) + 1);
+    return hoeken > 2;
+  };
+
   return raster.balken.map((balk, b) => {
     const treffers = [];
     const yOp = (stap, x) => balk.lijnen[0].a + balk.lijnen[0].b * x + (stap * ia) / 2;
@@ -319,7 +336,20 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
         for (const t of sjablonen) {
           // Snelle voorkeuze: bij een zwarte kop moet het midden zwart zijn, bij een halve of hele de linker- en rechterrand.
           const midden = x - t.ankerX + Math.round(t.breedte / 2);
-          if (t.soort === 'zwart' ? !zwart(midden, y) : !(randZwart(x - t.ankerX + 1, y, -1, !!t.gewoon) && randZwart(x - t.ankerX + t.breedte - 2, y, 1, !!t.gewoon))) continue;
+          // Een hele noot is in sommige lettertypen een paar pixels smaller dan het sjabloon: dan zoeken we de randen ook naar binnen.
+          let smal = false;
+          if (t.soort === 'zwart') { if (!zwart(midden, y)) continue; } else {
+            const links = x - t.ankerX + 1;
+            const rechts = x - t.ankerX + t.breedte - 2;
+            const linkerRand = randZwart(links, y, -1, !!t.gewoon);
+            const rechterRand = randZwart(rechts, y, 1, !!t.gewoon);
+            if (!linkerRand || !rechterRand) {
+              if (t.soort !== 'heel' || !(linkerRand || randZwart(links, y, 1, true)) || !(rechterRand || randZwart(rechts, y, -1, true))) continue;
+              smal = true;
+            }
+          }
+          // Zo'n smalle plek is ook het wit tussen stokken en strepen (die lopen boven en onder door) of een lus van een cijfer.
+          if (smal && (geenKop(midden, y) || !!zw && [x - t.ankerX + 1, x - t.ankerX + t.breedte - 2].some((xx) => doorlopend(xx, y - ia, y + ia)))) continue;
           // Een schuine, dikke ovaal (handschriftletter) past alleen op de buitenrand: dan zijn een lange stok en een groot gat genoeg.
           // (De stok van een achtste met vlag of het eind van een meermaatsrust is korter.)
           const langeStok = (links, yy, kopBreedte) => doorlopend(links + kopBreedte - 1, yy - ia, yy - ia * 3) || doorlopend(links, yy + ia, yy + ia * 3);
