@@ -249,10 +249,13 @@ function monsters(niveaus, stijl, kwantisatie, bits) {
           if (!blok.rondes) continue;
           const w = blok.x1 - blok.x0;
           const waarden = decodeerBlok(samen(blok.delen), w, blok.y1 - blok.y0, band.soort, kwantisatie.bewaak + exponent - 1 - blok.nullen, blok.rondes);
-          for (let i = 0; i < waarden.length; i += 1) {
-            const y = blok.y0 - band.y0 + Math.floor(i / w);
-            const halve = waarden[i] / 2;
-            band.data[y * (band.x1 - band.x0) + blok.x0 - band.x0 + (i % w)] = stijl.verliesvrij ? Math.trunc(halve) : halve * stap;
+          const bandBreedte = band.x1 - band.x0;
+          let naar = (blok.y0 - band.y0) * bandBreedte + blok.x0 - band.x0;
+          for (let van = 0; van < waarden.length; van += w, naar += bandBreedte) {
+            for (let i = 0; i < w; i += 1) {
+              const halve = waarden[van + i] / 2;
+              band.data[naar + i] = stijl.verliesvrij ? Math.trunc(halve) : halve * stap;
+            }
           }
         }
       });
