@@ -26,8 +26,9 @@ export function start(app) {
   let groterKnop;
   let markering = null;
   let dichtKnop;
-  let dicht = false;
-  try { dicht = localStorage.getItem(DICHT) === 'ja'; } catch {}
+  // Standaard dicht: de partituur krijgt de volle breedte, het origineel staat achter de knop.
+  let dicht = true;
+  try { dicht = localStorage.getItem(DICHT) !== 'nee'; } catch {}
   // Herkend in de browser: het bewaarde bestand en de al getekende bladen (bladnummer -> belofte van een adres).
   let bestand = null;
   let adressen = new Map();
