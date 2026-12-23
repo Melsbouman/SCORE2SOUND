@@ -53,10 +53,11 @@ export function ongedaanVoorspeller(data, kleuren, bits, kolommen) {
 }
 
 // Een beeld van 1 bit of grijs afmaken: /Decode [1 0] keert de tinten om, en een masker (/ImageMask) schildert de plekken met
-// waarde 0 in de vulkleur van dat moment; de rest blijft doorzichtig (wit).
+// waarde 0 in de vulkleur van dat moment; de rest blijft doorzichtig (255). Schilderen in wit wordt daarom
+// 254, anders is het niet van doorzichtig te onderscheiden.
 function afwerken(woordenboek, pixels, vulkleur) {
   if (/\/Decode\s*\[\s*1(\.0*)?\s+0/.test(woordenboek)) for (let i = 0; i < pixels.length; i += 1) pixels[i] = 255 - pixels[i];
-  if (/\/ImageMask\s+true/.test(woordenboek)) for (let i = 0; i < pixels.length; i += 1) pixels[i] = pixels[i] < 128 ? vulkleur : 255;
+  if (/\/ImageMask\s+true/.test(woordenboek)) for (let i = 0; i < pixels.length; i += 1) pixels[i] = pixels[i] < 128 ? Math.min(vulkleur, 254) : 255;
   return pixels;
 }
 
@@ -91,6 +92,8 @@ async function leesLosBeeld(pdf, nummer, naam, matrix, vulkleur) {
   const hoogte = getalIn(woordenboek, 'Height', 0);
   const filters = filtersVan(woordenboek);
   const uit = { naam, breedte, hoogte, soort: 'onbekend', matrix, filters };
+  // Een sjabloon in een lichte kleur wist wat eronder ligt: kopieerapparaten maken zo het papier rond de inkt schoon.
+  if (/\/ImageMask\s+true/.test(woordenboek) && vulkleur > 127) uit.wist = true;
   try {
     const parms = woordenboekBij(woordenboek, 'DecodeParms', pdf.objecten) ?? '';
     let rest = filters;
