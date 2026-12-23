@@ -2,12 +2,14 @@
 // graden gedraaid en gaat de draaiing met de meeste notenbalken door. Daarna wordt een blad dat op zijn kop staat 180 graden
 // gedraaid (zie opZijnKop). Is het blad meer dan 1,2 keer zo breed als hoog en zit er midden een witte strook zonder notenlijnen met aan
 // beide kanten notenbalken (twee bladzijden naast elkaar, zoals Masque), dan wordt het daar geknipt, links eerst. Vindt geen
-// draaiing notenbalken, dan komt het blad ongewijzigd terug. Elk teruggegeven blad ({ breedte, hoogte, pixels }, 0 = zwart)
+// draaiing notenbalken, dan komt het blad ongewijzigd terug. Staan er op een liggend blad vier bladzijden (2 bij 2, zie
+// vier.mjs), dan komen die vier terug in leesvolgorde. Elk teruggegeven blad ({ breedte, hoogte, pixels }, 0 = zwart)
 // krijgt herkomst: { draai, helft }.
 import { zwartWit, papierDrempel } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
 import { draai } from './bladen.mjs';
+import { kolomGrens, rijGrens } from './vier.mjs';
 
 // De notenbalken op een grijs blad (ook met een drempel net onder het papier, voor lichtgrijze lijnen), met het zwartwitbeeld
 // en de schaal waarmee ze gevonden zijn.
@@ -29,14 +31,16 @@ function balkenVan(grijs) {
 // De totale lengte van de notenbalken: een echte balk loopt over het blad, losse treffers in een gedraaid blad zijn kort.
 const lengteVan = (balken) => balken.reduce((som, balk) => som + Math.max(0, balk.rechts - balk.links), 0);
 
-// Een stuk van een blad: kolommen van x0 tot x1.
-function kolommen(grijs, x0, x1) {
+// Een stuk van een blad: kolommen van x0 tot x1, rijen van y0 tot y1.
+function uitsnede(grijs, x0, x1, y0 = 0, y1 = grijs.hoogte) {
   const breedte = x1 - x0;
-  const pixels = new Uint8Array(breedte * grijs.hoogte);
-  for (let y = 0; y < grijs.hoogte; y += 1) {
-    pixels.set(grijs.pixels.subarray(y * grijs.breedte + x0, y * grijs.breedte + x1), y * breedte);
+  const hoogte = y1 - y0;
+  const pixels = new Uint8Array(breedte * hoogte);
+  for (let y = 0; y < hoogte; y += 1) {
+    const rij = (y0 + y) * grijs.breedte;
+    pixels.set(grijs.pixels.subarray(rij + x0, rij + x1), y * breedte);
   }
-  return { breedte, hoogte: grijs.hoogte, pixels };
+  return { breedte, hoogte, pixels };
 }
 
 // Een maatstreep aan het uiteinde x van een balk: een kolom die de balk van boven tot onder vult.
@@ -111,6 +115,31 @@ function witteStrook(zw, { lijnafstand: s, lijndikte }) {
   return beste >= 3 * s ? midden : null;
 }
 
+const doorBalk = ({ balken, zw }, y) => balken.some((balk) => {
+  const x = zw.breedte / 2;
+  return balk.lijnen[0].a + balk.lijnen[0].b * x <= y && balk.lijnen[4].a + balk.lijnen[4].b * x >= y;
+});
+
+// De vier bladzijden van een vel van 2 bij 2, in leesvolgorde, of null. Elke kolom moet een boven- en een onderblok hebben;
+// is de ruimte daartussen maar in een van de twee te zien, dan geldt die voor allebei.
+function vierBladen(blad, gevonden) {
+  const x = kolomGrens(gevonden);
+  if (x === null) return null;
+  const kolommen = [uitsnede(blad, 0, x), uitsnede(blad, x, blad.breedte)];
+  const balken = kolommen.map((kolom) => balkenVan(kolom));
+  const grenzen = balken.map((gevondenInKolom) => rijGrens(gevondenInKolom));
+  if (grenzen.every((y) => y === null)) return null;
+  const [links, rechts] = kolommen.map((kolom, i) => {
+    const y = grenzen[i] ?? grenzen[1 - i];
+    return [uitsnede(kolom, 0, kolom.breedte, 0, y), uitsnede(kolom, 0, kolom.breedte, y, kolom.hoogte)];
+  });
+  const delen = [
+    { helft: 'linksboven', ...links[0] }, { helft: 'rechtsboven', ...rechts[0] },
+    { helft: 'linksonder', ...links[1] }, { helft: 'rechtsonder', ...rechts[1] },
+  ];
+  return delen.every((deel) => balkenVan(deel).balken.length >= 2) ? delen : null;
+}
+
 export function zetRechtop(grijs) {
   let graden = 0;
   let blad = grijs;
@@ -136,10 +165,12 @@ export function zetRechtop(grijs) {
 
   const heel = [{ ...blad, herkomst: { draai: graden, helft: null } }];
   if (blad.breedte <= 1.2 * blad.hoogte || gevonden.balken.length === 0) return heel;
+  const vier = vierBladen(blad, gevonden);
+  if (vier) return vier.map(({ helft, ...deel }) => ({ ...deel, herkomst: { draai: graden, helft } }));
   const x = witteStrook(gevonden.zw, gevonden.schaal);
   if (x === null) return heel;
   const helften = [['links', 0, x], ['rechts', x, blad.breedte]].map(([helft, x0, x1]) => (
-    { ...kolommen(blad, x0, x1), herkomst: { draai: graden, helft } }
+    { ...uitsnede(blad, x0, x1), herkomst: { draai: graden, helft } }
   ));
   return helften.every((deel) => balkenVan(deel).balken.length > 0) ? helften : heel;
 }
