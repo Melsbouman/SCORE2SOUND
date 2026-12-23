@@ -28,6 +28,8 @@ const DREMPEL_DIKKE_RAND = 0.65;
 const GAT_DIKKE_RAND = 0.13;
 // Het gat (in lijnafstanden in het kwadraat) dat met een stok genoeg is voor het tweede halve sjabloon.
 const GAT_MET_STOK = 0.3;
+// Zoveel groter dan in het lettertype is het derde halve sjabloon: met de hand gestoken koppen in oude uitgaven.
+const GROTE_KOP = 1.2;
 // Hoe dicht een open kop bij de drempel moet komen om ook een paar pixels hoger en lager te proberen.
 const BIJNA = 0.12;
 // Een derde kans voor een halve kop: op en tegen een notenbalklijn blijft er na het weghalen van de lijn weinig van een dunne
@@ -84,6 +86,8 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
   const sjablonen = SOORTEN.map(([soort, naam]) => ({ soort, open: soort === 'heel', ...sjabloon(naam, ia) }));
   const halfGewoon = sjablonen.find((t) => t.soort === 'half');
   sjablonen.push({ ...alleenBuitenrand(halfGewoon), open: true, gewoon: { ...halfGewoon, open: true } });
+  const groot = { soort: 'half', open: true, ...sjabloon('kop-half', ia * GROTE_KOP) };
+  sjablonen.push({ ...alleenBuitenrand(groot), open: true, gewoon: groot, groot: true });
   const score = maakKopScore(kaal, ia, zw);
   // Een dunne open kop op een scan is soms een paar pixels breder dan het sjabloon: bij het tweede halve sjabloon zoeken we de
   // randen in de voorkeuze met wat speling.
@@ -379,6 +383,8 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
           // Past het sjabloon op hoogte yy? (Bij het tweede halve sjabloon moet ook het gewone redelijk passen, of er staat een stok.)
           const past = (yy) => {
             const v = score(t, x, yy);
+            // Het grote sjabloon telt alleen als ook de hele vorm redelijk past en er een stok aan het gat zit.
+            if (t.groot) return { v, ja: v >= drempel && score(t.gewoon, x, yy) >= GEWOON_DREMPEL && !!zw && openMetStok(x - t.ankerX, midden, yy, t.breedte) };
             return { v, ja: v >= drempel && (!t.gewoon || score(t.gewoon, x, yy) >= GEWOON_DREMPEL || !!zw && openMetStok(x - t.ankerX, midden, yy, t.breedte)) };
           };
           let beste = past(y);
