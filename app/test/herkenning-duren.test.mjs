@@ -242,3 +242,33 @@ test('duren: een waardestreep naast de kolom van een scheve stok telt mee', () =
   const [noten] = bepaalDuren(kaal, raster, schaal, koppen);
   assert.deepEqual(noten.map((noot) => noot.duur), [120, 120]);
 });
+
+// De zestiende na een gepuncteerde achtste heeft naast de hele streep een halve, korter dan een lijnafstand.
+test('duren: een halve waardestreep onder een hele telt als zestiende', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const vlak = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += 1) for (let y = y0; y <= y1; y += 1) zet(x, y); };
+  const stempel = (naam, ax, ay) => {
+    const t = sjabloon(naam, ia);
+    for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(ax - t.ankerX + x, ay - t.ankerY + y);
+  };
+  const breedteKop = sjabloon('kop-zwart', ia).breedte;
+  const eind = yOp(7) - Math.round(ia * 3.5);
+  const [a, b] = [300, 380].map((ax) => {
+    stempel('kop-zwart', ax, yOp(7));
+    const stokX = ax + breedteKop - 1;
+    vlak(stokX - 1, stokX, eind, yOp(7) - 2);
+    return stokX;
+  });
+  stempel('punt', 300 + breedteKop + 6, yOp(7));
+  vlak(a - 1, b, eind, eind + 8);
+  vlak(b - 16, b, eind + 13, eind + 21);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
+  assert.deepEqual(noten.map((noot) => noot.duur), [360, 120]);
+});
