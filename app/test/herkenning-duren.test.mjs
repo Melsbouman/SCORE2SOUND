@@ -344,3 +344,26 @@ test('duren: een scheve stok wordt tot aan de waardestreep gevolgd', () => {
   const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
   assert.deepEqual(noten.map((noot) => noot.duur), [240, 240]);
 });
+
+// Bij het weghalen van de notenbalklijnen blijft er soms een gaatje in de stok, vlak boven de kop.
+test('duren: een gaatje in de stok vlak boven de kop wordt overbrugd', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
+  const lijn0 = verwacht.balken[0].lijnen[0].a;
+  const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
+  const zet = (x, y) => { beeld.pixels[Math.round(y) * beeld.breedte + Math.round(x)] = 0; };
+  const t = sjabloon('kop-zwart', ia);
+  const eind = yOp(7) - Math.round(ia * 3.5);
+  const stokken = [300, 380].map((ax) => {
+    for (let y = 0; y < t.hoogte; y += 1) for (let x = 0; x < t.breedte; x += 1) if (t.pixels[y * t.breedte + x]) zet(ax - t.ankerX + x, yOp(7) - t.ankerY + y);
+    const stokX = ax + t.breedte - 2;
+    for (let y = yOp(7) - 2; y >= eind; y -= 1) if (y > yOp(7) - 13 || y < yOp(7) - 18) for (const x of [0, 1]) zet(stokX + x, y);
+    return stokX;
+  });
+  for (let x = stokken[0]; x <= stokken[1]; x += 1) for (let y = eind; y <= eind + 8; y += 1) zet(x, y);
+  const zw = zwartWit(beeld);
+  const schaal = meetSchaal(zw);
+  const raster = vindBalken(zw, schaal);
+  const kaal = verwijderLijnen(zw, raster, schaal);
+  const [noten] = bepaalDuren(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal));
+  assert.deepEqual(noten.map((noot) => noot.duur), [240, 240]);
+});
