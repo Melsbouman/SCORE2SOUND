@@ -45,6 +45,7 @@ export function start(app) {
     ['1 tot en met 5', 'Kies zestiende, achtste, kwart, half of heel; op een gekozen noot net zo.'],
     ['T', 'Maak van de laatste noot een triool en vul de tweede en derde in.'],
     ['Ctrl + 1 tot en met 6', 'Zet pp, p, mp, mf, f of ff bij de laatst geschreven noot.'],
+    ['↑ / ↓', 'Met één partij: de laatste noot een halve toon hoger of lager. Met meer partijen: naar de partij erboven of eronder.'],
     ['Ctrl + ↑ / ↓', 'Verplaats het invoeroctaaf omhoog of omlaag.'],
     ['.', 'Maak de duur van de volgende noot gepunteerd.'],
     ['+ of # / - / =', 'Kruis, mol of herstellingsteken voor de volgende noot (ook op een gekozen noot).'],

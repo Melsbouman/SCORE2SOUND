@@ -549,6 +549,18 @@ export function start(app) {
     });
   }
 
+  // Met maar één partij valt er niets te wisselen: de pijl verandert dan de laatst ingevoerde noot.
+  function verschuifLaatsteInvoerHalvetoon(richting) {
+    const laatste = laatsteInvoerNoot();
+    if (!laatste) return;
+    invoerStap(() => {
+      const nieuw = verschuifHalvetoon(app.stand.partituur, laatste.id, richting);
+      if (!pasZonderDubbele(nieuw)) return;
+      laatste.noot.toonhoogte = { ...zoekElement(nieuw, laatste.id).toonhoogte };
+      vorigeInvoerToon = laatste.noot.toonhoogte;
+    });
+  }
+
   function zetStaccatoBijLaatsteInvoer() {
     const laatste = laatsteInvoerNoot();
     if (!laatste) return;
@@ -1502,8 +1514,11 @@ export function start(app) {
       else if (toets === 'Backspace' || toets === 'Delete') verwijderLaatsteInvoer();
       else if (toets === 'ArrowLeft') verplaatsInvoercursor(-1);
       else if (toets === 'ArrowRight') verplaatsInvoercursor(1);
-      else if (toets === 'ArrowUp') verplaatsInvoercursorNaarPartij(-1);
-      else if (toets === 'ArrowDown') verplaatsInvoercursorNaarPartij(1);
+      else if (toets === 'ArrowUp' || toets === 'ArrowDown') {
+        const richting = toets === 'ArrowUp' ? 1 : -1;
+        if (app.stand.partituur.partijen.length === 1) verschuifLaatsteInvoerHalvetoon(richting);
+        else verplaatsInvoercursorNaarPartij(-richting);
+      }
       else if (toets === 'Enter') openNootOnderInvoercursor();
       else if (['a', 'b', 'c', 'd', 'e', 'f', 'g'].includes(toets.toLowerCase())) {
         if (gebeurtenis.shiftKey) voerAkkoordNootIn(toets.toUpperCase());
