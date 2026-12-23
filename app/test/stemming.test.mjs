@@ -21,3 +21,9 @@ test('partijTitel zet de stemming achter de naam', () => {
   assert.equal(partijTitel({ naam: 'Fluit', instrument: { transpositie: { chromatisch: 0, diatonisch: 0 } } }), 'Fluit');
   assert.equal(partijTitel({ naam: '', instrument: { transpositie: { chromatisch: -2, diatonisch: -1 } } }), '');
 });
+
+test('partijTitel herhaalt de stemming niet als de naam die al noemt', () => {
+  const instrument = { transpositie: { chromatisch: -2, diatonisch: -1 } };
+  for (const naam of ['Trompet in Bes', 'Cornet B♭', 'Klarinet in Bb 1']) assert.equal(partijTitel({ naam, instrument }), naam);
+  assert.equal(partijTitel({ naam: 'Bas', instrument }), 'Bas in B♭');
+});

@@ -15,6 +15,8 @@ export function stemmingNaam(transpositie) {
 export function partijTitel(partij) {
   if (!partij.naam?.trim()) return '';
 
+  // "Trompet in Bes" noemt zijn stemming al: niet nog een keer "in B♭" erachter.
+  if (/\bin\s+(bes|es|as|[a-g](♭|♯|#|b|is)?)(?=\s|$)|\s(bes|b♭|bb|e♭|eb)(?=\s|$)/i.test(partij.naam)) return partij.naam;
   const stemming = stemmingNaam(partij.instrument?.transpositie);
   return stemming ? `${partij.naam} in ${stemming}` : partij.naam;
 }

@@ -8,7 +8,7 @@
 //  - opNoot: true als het hokje op een noot of rust viel (slepen of een gekozen noot); een haak loopt dan tot de volgende noot.
 import { maatLengte } from './duur.mjs';
 import { leesId, voegAanwijzingToe, voegHaakToe, zetAlter, verschuifHalvetoon } from './corrigeren.mjs';
-import { verschuifOctaaf, zetArticulatie, zetFermate, zetOverbinding } from './noten-bewerken.mjs';
+import { dubbeleTonen, verschuifOctaaf, zetArticulatie, zetFermate, zetOverbinding } from './noten-bewerken.mjs';
 import { zetHerhaling, zetMaatsoort, totDeVolgendeWissel } from './maten-bewerken.mjs';
 import { zetTempo } from './tempo.mjs';
 
@@ -21,7 +21,10 @@ export function doelVan(actie) {
 
 export function voerPaletActieUit(partituur, actie, plek) {
   if (!partituur?.partijen?.length || !actie || !plek) return partituur;
-  if (doelVan(actie) === 'noot') return opNoten(partituur, actie, notenVoor(partituur, actie, plek));
+  if (doelVan(actie) === 'noot') {
+    const nieuw = opNoten(partituur, actie, notenVoor(partituur, actie, plek));
+    return dubbeleTonen(nieuw) > dubbeleTonen(partituur) ? partituur : nieuw;
+  }
 
   const partij = partituur.partijen.find((kandidaat) => kandidaat.id === plek.partijId) ?? partituur.partijen[0];
   const van = partij.maten.findIndex((maat) => maat.index === plek.maatIndex);
