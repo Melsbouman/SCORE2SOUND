@@ -21,7 +21,7 @@ function maakPdf(beelden, extra = {}) {
   voeg(`1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj${NL}`);
   voeg(`2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 4 2] >> endobj${NL}`);
   voeg(`3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /XObject << ${namen.map((b) => `/Im${b.nummer} ${b.nummer} 0 R`).join(' ')} >> >> >> endobj${NL}`);
-  stroom(4, '', Buffer.from(namen.map((b) => `q 4 0 0 2 0 0 cm /Im${b.nummer} Do Q`).join(' '), 'latin1'));
+  stroom(4, '', Buffer.from(namen.map((b) => `q ${b.kleur ?? ''} 4 0 0 2 0 0 cm /Im${b.nummer} Do Q`).join(' '), 'latin1'));
   for (const b of beelden) stroom(b.nummer, `/Type /XObject /Subtype /Image /Width 4 /Height 2 ${b.woordenboek}`, b.data);
   for (const [nummer, tekst] of Object.entries(extra)) voeg(`${nummer} 0 obj ${tekst} endobj${NL}`);
   voeg(`%%EOF${NL}`);
@@ -65,4 +65,16 @@ test('een /SMask en een /Mask bepalen waar het beeld de bladzijde bedekt', async
   assert.equal(beelden[2].masker.sjabloon, true);
   const blad = plaatsBeelden([0, 0, 4, 2], beelden);
   assert.deepEqual([...blad.pixels], [255, 0, 200, 200, 255, 0, 200, 200]);
+});
+
+test('een licht sjabloon schildert over de achtergrond heen, een donker sjabloon komt erbovenop', async () => {
+  const sjabloon = '/ImageMask true /BitsPerComponent 1';
+  for (const kleur of ['1 g', '0.9961 g']) {
+    const { beelden } = await lees(maakPdf([
+      { nummer: 5, woordenboek: '/ColorSpace /DeviceGray /BitsPerComponent 8', data: Buffer.alloc(8, 100) },
+      { nummer: 6, kleur, woordenboek: sjabloon, data: Buffer.from([0b00110000, 0b11110000]) },
+      { nummer: 7, kleur: '0 g', woordenboek: sjabloon, data: Buffer.from([0b01110000, 0b11110000]) },
+    ]));
+    assert.deepEqual([...plaatsBeelden([0, 0, 4, 2], beelden).pixels], [0, 254, 100, 100, 100, 100, 100, 100]);
+  }
 });
