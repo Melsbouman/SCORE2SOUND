@@ -1,6 +1,8 @@
 // Een muziekbestand kiezen of slepen, naar de API sturen en het resultaat in app zetten.
 import { voegSamen } from '/src/model/partijen.mjs';
 import { importeerBestand } from '/src/import/importeer.mjs';
+import { importNaam } from '/src/project/originelen.mjs';
+import { originelen } from './originelen.js';
 
 export function start(app) {
   const vlak = document.getElementById('upload');
@@ -86,8 +88,7 @@ export function start(app) {
       return null;
     }
 
-    app.zet({ partituur: resultaat.partituur, meldingen: resultaat.meldingen, project: null });
-    window.location.hash = '#bewerken';
+    openStuk(resultaat.partituur, resultaat.meldingen, bestand.name);
     toonStatus(`Geopend: ${bestand.name}`);
     return { partituur: resultaat.partituur, meldingen: resultaat.meldingen };
   }
@@ -97,6 +98,13 @@ export function start(app) {
   // zonder leesbare bladzijde, geen notenbalken gevonden, een onleesbaar bestand, of een browser zonder module-workers): dan probeert de server het.
   // Met 'server' in de browseropslag onder 'score2sound-herkenning' gaat het altijd via de server.
   const TERUGVAL = Symbol('terugval');
+
+  // Een geïmporteerd stuk openen en meteen als project bewaren, zodat het in Recent en de bibliotheek staat.
+  function openStuk(partituur, meldingen, bestandsnaam) {
+    app.zet({ partituur, meldingen, project: null });
+    window.location.hash = '#bewerken';
+    app.meld('bewaar-project', { naam: importNaam(partituur, bestandsnaam) });
+  }
   const NAAR_SERVER = new Set(['geen-beelden', 'jpx', 'geen-notenbalken', 'onleesbaar']);
   function herkenInBrowser(bestand, taak, toonStatus, batch) {
     let voorkeur = null;
@@ -132,7 +140,7 @@ export function start(app) {
         ruimOp();
         klaar(TERUGVAL);
       });
-      werker.addEventListener('message', ({ data }) => {
+      werker.addEventListener('message', async ({ data }) => {
         if (data.soort === 'voortgang') {
           taak.voortgang.value = data.procent;
           toonStatus(data.tekst);
@@ -151,10 +159,9 @@ export function start(app) {
         try {
           // Klaar: een eigen id voor deze herkenning (een herkenning op de server heeft er ook een).
           const partituur = { ...data.partituur, bron: { ...data.partituur.bron, herkenning: `browser-${Date.now().toString(36)}` } };
-          if (!batch) {
-            app.zet({ partituur, meldingen: data.meldingen, project: null });
-            window.location.hash = '#bewerken';
-          }
+          // Eerst het bestand bewaren, zodat het origineel er staat als het stuk opengaat. Lukt dat niet, dan zonder.
+          try { await originelen.bewaar(partituur.bron.herkenning, bestand); } catch {}
+          if (!batch) openStuk(partituur, data.meldingen, bestand.name);
           const zonder = data.bladenZonderBalken ?? [];
           toonStatus(`Geopend: ${bestand.name}${zonder.length ? ` (op bladzijde ${zonder.join(', ')} zijn geen notenbalken gevonden)` : ''}`);
           klaar({ partituur, meldingen: data.meldingen });
@@ -293,14 +300,7 @@ export function start(app) {
           taak.stop = true;
           ruimOp();
           geopend = { partituur: voortgang.partituur, meldingen: voortgang.meldingen };
-          if (!batch) {
-            app.zet({
-              partituur: voortgang.partituur,
-              meldingen: voortgang.meldingen,
-              project: null,
-            });
-            window.location.hash = '#bewerken';
-          }
+          if (!batch) openStuk(voortgang.partituur, voortgang.meldingen, bestand.name);
           toonStatus(`Geopend: ${bestand.name}`);
         } else if (voortgang.stand === 'fout') {
           taak.stop = true;
@@ -358,10 +358,7 @@ export function start(app) {
       }
     }
 
-    if (basis) {
-      app.zet({ partituur: basis, meldingen, project: null });
-      window.location.hash = '#bewerken';
-    }
+    if (basis) openStuk(basis, meldingen, bestanden[0].name);
     if (mislukt.length) {
       status.textContent = basis
         ? `${aantalGeopend} bestanden geopend. Niet gelukt: ${mislukt.join(', ')}.`
