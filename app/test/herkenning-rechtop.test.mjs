@@ -64,3 +64,68 @@ test('rechtop: een rechtop blad met één balk wordt niet gedraaid, ook als het 
   assert.equal(uit[0].herkomst.draai, 0);
   assert.equal(uit[0].pixels, beeld.pixels);
 });
+
+test('rechtop: een blad op zijn kop (ook na een kwartslag) komt precies rechtop terug', () => {
+  const { beeld } = maakBlad({ balken: 3, strepen: [1 / 3, 2 / 3, 1] });
+  for (const [stand, terug] of [[180, 180], [90, 270], [270, 90]]) {
+    const uit = zetRechtop(draai(beeld, stand));
+    assert.equal(uit.length, 1);
+    assert.equal(uit[0].herkomst.draai, terug);
+    assert.ok(Buffer.from(uit[0].pixels).equals(Buffer.from(beeld.pixels)));
+  }
+});
+
+test('rechtop: een gedraaide liggende bladzijde met doorlopende balken wordt niet doorgeknipt', () => {
+  const { beeld } = maakBlad({ breedte: 1500, hoogte: 1100, balken: 3, rechts: 1400, strepen: [1 / 3, 2 / 3, 1] });
+  for (const stand of [90, 270]) {
+    const uit = zetRechtop(draai(beeld, stand));
+    assert.equal(uit.length, 1);
+    assert.equal(uit[0].herkomst.helft, null);
+    assert.ok(Buffer.from(uit[0].pixels).equals(Buffer.from(beeld.pixels)));
+  }
+});
+
+test('rechtop: twee bladzijden naast elkaar die al rechtop staan worden geknipt, links eerst', () => {
+  const { beeld } = maakBlad({ balken: 3 });
+  const uit = zetRechtop(naastElkaar(beeld));
+  assert.deepEqual(uit.map((b) => b.herkomst), [{ draai: 0, helft: 'links' }, { draai: 0, helft: 'rechts' }]);
+  for (const blad of uit) assert.equal(aantalBalken(blad), 3);
+});
+
+// Een oude druk: maatstrepen aan beide uiteinden. Alleen de sleutel (hier een streep die boven en onder de balk uitsteekt)
+// zegt dan welke kant links is.
+test('rechtop: na een kwartslag beslist de sleutel als er aan beide kanten strepen staan', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 3 });
+  for (const balk of verwacht.balken) {
+    const [boven, onder] = [balk.lijnen[0].a, balk.lijnen[4].a];
+    for (let y = Math.round(boven - 30); y <= onder + 30; y += 1) beeld.pixels.fill(0, y * beeld.breedte + 130, y * beeld.breedte + 138);
+  }
+  for (const stand of [90, 270]) {
+    const uit = zetRechtop(draai(beeld, stand));
+    assert.ok(Buffer.from(uit[0].pixels).equals(Buffer.from(beeld.pixels)));
+  }
+});
+
+test('rechtop: haakjes en vlekken in de vouw houden het knippen niet tegen', () => {
+  const tweeluik = naastElkaar(maakBlad({ balken: 3 }).beeld);
+  const midden = Math.floor(tweeluik.breedte / 2);
+  // Over de hele middenstrook kleine vlekjes: wel inkt in elke kolom, maar geen lijn.
+  for (const y of [30, Math.floor(tweeluik.hoogte / 2), tweeluik.hoogte - 30]) {
+    for (let x = Math.round(tweeluik.breedte * 0.38); x < tweeluik.breedte * 0.62; x += 1) {
+      if (x % 8 === 7) continue;
+      for (let dy = 0; dy < 2; dy += 1) tweeluik.pixels[(y + dy) * tweeluik.breedte + x] = 0;
+    }
+  }
+  assert.deepEqual(zetRechtop(tweeluik).map((b) => b.herkomst.helft), ['links', 'rechts']);
+});
+
+test('rechtop: één los lijntje in de vouw houdt het knippen niet tegen, een balk erdoorheen wel', () => {
+  const tweeluik = naastElkaar(maakBlad({ balken: 3 }).beeld);
+  const y = Math.floor(tweeluik.hoogte / 2);
+  for (let dy = 0; dy < 2; dy += 1) {
+    tweeluik.pixels.fill(0, (y + dy) * tweeluik.breedte + Math.round(tweeluik.breedte * 0.38), (y + dy) * tweeluik.breedte + Math.round(tweeluik.breedte * 0.62));
+  }
+  assert.deepEqual(zetRechtop(tweeluik).map((b) => b.herkomst.helft), ['links', 'rechts']);
+  const breed = maakBlad({ breedte: 1500, hoogte: 1100, balken: 1, rechts: 1400 }).beeld;
+  assert.equal(zetRechtop(breed).length, 1);
+});
