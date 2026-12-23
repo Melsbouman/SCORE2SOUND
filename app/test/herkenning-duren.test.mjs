@@ -295,6 +295,12 @@ const schijf = (x, y, zet) => {
   for (let dy = -7; dy <= 7; dy += 1) for (let dx = -7; dx <= 7; dx += 1) if (dx * dx + dy * dy <= 58) zet(x + dx, y + dy);
 };
 
+// In sommige lettertypen staat de punt van een halve noot ruim van de kop af.
+test('duren: een punt wat verder achter een halve noot telt mee', () => {
+  const ver = (x, y, zet) => schijf(x + Math.round(ia * 1.2), y, zet);
+  assert.deepEqual(halveMetVlek(ver), [[1440, true]]);
+});
+
 // In sommige lettertypen is de punt driekwart lijnafstand groot.
 test('duren: een dikke verlengingspunt wordt gevonden', () => {
   assert.deepEqual(halveMetVlek(schijf), [[1440, true]]);
