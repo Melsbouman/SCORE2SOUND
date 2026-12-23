@@ -268,3 +268,31 @@ test('n begint bij de gekozen noot als er geen maat gekozen is', async () => {
   tik('n', '4', 'e');
   assert.deepEqual(noten().map((noot) => noot.toonhoogte.stap), ['C', 'E']);
 });
+
+async function tweePartijen() {
+  const start = await opstelling();
+  const tweede = maakPartituur([[noot(0, 'G', { duur: 1920 })], heleRust()]).partijen[0];
+  start.app.stand.partituur.partijen.push({ ...tweede, id: 'p2', naam: 'Trombone' });
+  const stappen = (partij, maat) => start.app.stand.partituur.partijen[partij].maten[maat].elementen
+    .map((element) => element.toonhoogte?.stap ?? 'rust');
+  return { ...start, stappen };
+}
+
+test('kopiëren en plakken gebruikt de partij waarin de maat gekozen is', async () => {
+  const { app, ctrl, stappen, tekst } = await tweePartijen();
+  app.meld('kies-maat', { maat: 0, partijId: 'p2' });
+  assert.match(tekst(), /Maat 1 gekozen in Trombone/);
+  ctrl('c');
+  app.meld('kies-maat', { maat: 1, partijId: 'p2' });
+  ctrl('v');
+  assert.deepEqual([stappen(0, 1), stappen(1, 1)], [['rust'], ['G']]);
+});
+
+test('een maat uit de ene partij plak je op de maat in de andere partij', async () => {
+  const { app, ctrl, klik, stappen } = await tweePartijen();
+  app.meld('kies-maat', { maat: 0, partijId: 'p2' });
+  ctrl('c');
+  app.meld('kies-maat', { maat: 1, partijId: 'p1' });
+  klik('Plak de gekopieerde maten op de gekozen maat');
+  assert.deepEqual([stappen(0, 1), stappen(1, 1)], [['G'], ['rust']]);
+});
