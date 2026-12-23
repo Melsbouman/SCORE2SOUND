@@ -658,7 +658,7 @@ export function start(app) {
       gekozenMaat = null;
       return vlak.replaceChildren();
     }
-    gekozenMaat = null;
+    // De editor houdt de maatkeuze na een wijziging; de arcering hoort daar bij te blijven.
     await tekenPartituur(partituur);
   });
   app.op('verborgen', () => {
@@ -674,6 +674,12 @@ export function start(app) {
   app.op('kies-noot', (keuze) => {
     gekozen = keuze?.id ?? null;
     markeerGekozen(true);
+    // Een gekozen noot vervangt de maatkeuze, dus ook de arcering van de maten.
+    if (gekozen && gekozenMaat !== null) {
+      gekozenMaat = null;
+      gekozenTot = null;
+      markeerMaat(null, null);
+    }
   });
   app.op('kies-maat', (keuze) => {
     gekozenMaat = keuze?.maat ?? null;

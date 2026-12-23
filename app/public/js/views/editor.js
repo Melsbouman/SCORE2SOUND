@@ -708,6 +708,8 @@ export function start(app) {
       // Een momentopname: plakken blijft werken na knippen, wijzigen of een maat invoegen.
       bron: app.stand.partituur,
     };
+    // Het laatst gekopieerde wint: een eerder gekopieerde notenreeks vervalt.
+    app.meld('maten-gekopieerd');
     teken();
   }
 
@@ -1587,6 +1589,15 @@ export function start(app) {
       && gekozenMaat !== null && gekopieerdeReeks !== null) {
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
+      plakGekopieerdeReeks();
+      return;
+    }
+    // Na maten kopiëren plakt Ctrl+V ook op een gekozen rust of noot, in de maat daarvan.
+    if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'v'
+      && gekozenMaat === null && gekopieerdeReeks !== null && gekozenIds.length > 0) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      naarMaat();
       plakGekopieerdeReeks();
       return;
     }
