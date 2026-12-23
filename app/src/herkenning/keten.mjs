@@ -41,6 +41,9 @@ const VERKLEIN_VANAF = 1.2;
 // Een blad met minder pixels per lijnafstand vergroten we juist tot DOEL_LIJNAFSTAND: de maten in de herkenning en de sjablonen
 // passen dan beter. (46 stukken: 4514 maten met een verkeerde duur, vergroot 4248; een doel van 15 is slechter.)
 const VERGROOT_ONDER = DOEL_LIJNAFSTAND * 0.996;
+const VERGROOT_MATEN = [1, 1.05, 0.95, 1.1];
+const LENGTE_BEHOUDEN = 0.98;
+const balklengte = (raster) => raster.balken.reduce((som, b) => som + b.rechts - b.links, 0);
 // Zijn de notenbalklijnen dunner dan dit (pixels), dan lezen we het blad ook met een hogere drempel.
 const DUNNE_LIJN = 1.5;
 
@@ -85,16 +88,19 @@ export function herkenPagina(origineel) {
       }
     }
   }
-  // Een klein blad vergroten; vinden we daarna minder balken, dan blijft het zoals het was.
+  // Een klein blad vergroten. Vinden we daarna minder notenbalk (alle balklengtes samen), dan proberen we een iets andere maat:
+  // dunne lijnen vallen na het vergroten soms net verkeerd op de pixels. Lukt geen enkele maat, dan blijft het zoals het was.
   // (Een blad dat net verkleind is, blijft zoals het is.)
   if (grijs === origineel && schaal && raster.balken.length && schaal.lijnafstand < VERGROOT_ONDER) {
     const eerst = { zw, schaal, raster };
-    grijs = vergrootMet(origineel, DOEL_LIJNAFSTAND / schaal.lijnafstand);
-    lees();
-    if (!schaal || raster.balken.length < eerst.raster.balken.length) {
-      grijs = origineel;
-      ({ zw, schaal, raster } = eerst);
-    }
+    const nodig = LENGTE_BEHOUDEN * balklengte(raster);
+    const gelukt = VERGROOT_MATEN.some((maat) => {
+      const factor = (maat * DOEL_LIJNAFSTAND) / eerst.schaal.lijnafstand;
+      grijs = vergrootMet(origineel, factor);
+      lees();
+      return schaal && balklengte(raster) >= nodig * factor;
+    });
+    if (!gelukt) { grijs = origineel; ({ zw, schaal, raster } = eerst); }
   }
   const leeg = { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten: [], balkkoppen: [], noten: [], voortekens: [], rusten: [], aantallen: [], triolen: [], hokjes: [] };
   if (!schaal || !raster.balken.length) return leeg;
