@@ -23,6 +23,7 @@ import {
   zetArticulatie,
   zetOverbinding,
   verschuifOctaaf,
+  zetLegato,
 } from '/src/model/noten-bewerken.mjs';
 import { maakTriool, maakTriooLos } from '/src/model/triolen.mjs';
 import { TUPLETS, maakTuplet } from '/src/model/tuplets.mjs';
@@ -44,11 +45,17 @@ import {
 } from '/src/model/invoeren.mjs';
 
 const DUUR = { heel: 1920, half: 960, kwart: 480, achtste: 240, zestiende: 120 };
-const DUUR_TOETSEN = { 1: 'heel', 2: 'half', 3: 'kwart', 4: 'achtste', 5: 'zestiende' };
+// De duurcijfers en voortekentoetsen betekenen in de invoerstand en op een gekozen noot hetzelfde.
+const DUUR_TOETSEN = { 1: 'zestiende', 2: 'achtste', 3: 'kwart', 4: 'half', 5: 'heel' };
 const INVOER_DUUR = { 1: 120, 2: 240, 3: 480, 4: 960, 5: 1920 };
-const INVOER_DUUR_NAAM = { 120: 'zestiende', 240: 'achtste', 480: 'kwart', 960: 'half', 1920: 'heel' };
+const ALTER_TOETSEN = { '+': 1, '#': 1, '-': -1, '=': 0 };
+const DUBBEL_IN_AKKOORD = 'Deze toonhoogte staat al in het akkoord.';
+const PUNT_IN_TRIOOL = 'Een gepunteerde noot past niet in een triool.';
+const PUNT_SVG = '<svg class="editor__notenicoon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6"><ellipse cx="8" cy="17" rx="4" ry="2.8"/><path d="M12 17V4" fill="none"/><circle cx="18" cy="17" r="2.2" stroke="none"/></svg>';
+const LEGATO_SVG = '<svg class="editor__notenicoon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 11C7 3 15 2 19 6" fill="none"/><ellipse cx="5" cy="18" rx="2.8" ry="2.1"/><ellipse cx="19" cy="12" rx="2.8" ry="2.1"/></svg>';
+const INVOER_DUUR_NAAM = { 30: '64e', 60: '32e', 120: 'zestiende', 240: 'achtste', 480: 'kwart', 960: 'half', 1920: 'heel' };
 const TOONAFSTANDEN = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-const GESTIPTE_DUUR = new Map([[180, 120], [360, 240], [720, 480], [1440, 960], [2880, 1920]]);
+const GESTIPTE_DUUR = new Map([[45, 30], [90, 60], [180, 120], [360, 240], [720, 480], [1440, 960], [2880, 1920]]);
 const PICTOGRAMMEN = {
   hoger: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   lager: '<path d="M12 5v14m-6-6 6 6 6-6"/>',
@@ -394,8 +401,71 @@ export function start(app) {
     ));
   }
 
+  // Hoe vaak een akkoord dezelfde toonhoogte twee keer heeft.
+  function dubbeleTonen(partituur) {
+    let aantal = 0;
+    for (const partij of partituur.partijen) {
+      for (const maat of partij.maten) {
+        const tonen = maat.elementen.filter((item) => item.soort === 'noot' && !item.voorslag)
+          .map((item) => `${item.start} ${item.stem} ${item.notenbalk} ${item.toonhoogte.stap} ${item.toonhoogte.alter} ${item.toonhoogte.octaaf}`);
+        aantal += tonen.length - new Set(tonen).size;
+      }
+    }
+    return aantal;
+  }
+
+  // Weigert een wijziging die een akkoord twee gelijke noten geeft.
+  function pasZonderDubbele(nieuw) {
+    if (dubbeleTonen(nieuw) > dubbeleTonen(app.stand.partituur)) {
+      statusBalk.textContent = DUBBEL_IN_AKKOORD;
+      return false;
+    }
+    pas(nieuw);
+    return true;
+  }
+
+  function puntBijGekozen() {
+    if (idsVoorBewerking().some((id) => zoekElement(app.stand.partituur, id)?.tuplet)) {
+      statusBalk.textContent = PUNT_IN_TRIOOL;
+      return;
+    }
+    pasAlle((huidigePartituur, id) => {
+      const gekozenElement = zoekElement(huidigePartituur, id);
+      const nieuweDuur = GESTIPTE_DUUR.get(gekozenElement.duur) ?? Math.round(gekozenElement.duur * 1.5);
+      return zetDuur(huidigePartituur, id, nieuweDuur);
+    });
+  }
+
+  function legatoBijGekozen() {
+    let nieuw;
+    try {
+      nieuw = zetLegato(app.stand.partituur, idsVoorBewerking());
+    } catch (fout) {
+      if (!(fout instanceof Error)) throw fout;
+      statusBalk.textContent = fout.message;
+      return;
+    }
+    pas(nieuw);
+  }
+
+  // Van achter naar voren: een weggehaalde akkoordnoot verschuift de plekken erna.
+  function aflopend(ids) {
+    return [...ids].sort((eersteId, tweedeId) => {
+      const eerste = leesId(eersteId);
+      const tweede = leesId(tweedeId);
+      if (!eerste || !tweede) return 0;
+      return eerste.partijId.localeCompare(tweede.partijId)
+        || eerste.maatIndex - tweede.maatIndex
+        || tweede.elementIndex - eerste.elementIndex;
+    });
+  }
+
+  function verwijderGekozen() {
+    pas(verwijderAlle(app.stand.partituur, aflopend(idsVoorBewerking())));
+  }
+
   function pasAlle(bewerking) {
-    pas(opAlle(app.stand.partituur, idsVoorBewerking(), bewerking));
+    pasZonderDubbele(opAlle(app.stand.partituur, idsVoorBewerking(), bewerking));
   }
 
   function onthoudGekozenMaten() {
@@ -420,16 +490,8 @@ export function start(app) {
   }
 
   function maakRustAlle(partituur, ids) {
-    const aflopend = [...ids].sort((eersteId, tweedeId) => {
-      const eerste = leesId(eersteId);
-      const tweede = leesId(tweedeId);
-      if (!eerste || !tweede) return 0;
-      return eerste.partijId.localeCompare(tweede.partijId)
-        || eerste.maatIndex - tweede.maatIndex
-        || tweede.elementIndex - eerste.elementIndex;
-    });
     const verwijderd = new Set();
-    const resultaat = opAlle(partituur, aflopend, (huidigePartituur, id) => {
+    const resultaat = opAlle(partituur, aflopend(ids), (huidigePartituur, id) => {
       const plaats = leesId(id);
       const element = zoekElement(huidigePartituur, id);
       const partij = huidigePartituur.partijen.find((item) => item.id === plaats.partijId);
@@ -503,6 +565,7 @@ export function start(app) {
     balk.className = 'editor__balk';
     balk.setAttribute('role', 'toolbar');
     balk.setAttribute('aria-label', 'Noot aanpassen');
+    balk.dataset.invoer = String(invoermodus);
 
     function maakKnop(naam, pictogram, actie, uitgeschakeld = false, ingedrukt = null) {
       const knop = document.createElement('button');
@@ -602,12 +665,17 @@ export function start(app) {
         invoerbalk.append(rij);
       }
 
-      const duurKnop = (naam, teken, duur) => basisKnop(
-        naam,
-        glyphInhoud(teken),
-        () => pasAlle((partituur, id) => zetDuur(partituur, id, duur)),
-        !metKeuze,
-      );
+      const duurKnop = (naam, teken, duur) => {
+        const inhoud = glyphInhoud(teken);
+        // De stok steekt ver boven de regel uit: kleiner en lager, zodat hij in de knop past.
+        inhoud.classList.add('muzieksymbool--noot');
+        return basisKnop(
+          naam,
+          inhoud,
+          () => pasAlle((partituur, id) => zetDuur(partituur, id, duur)),
+          !metKeuze,
+        );
+      };
       const alterKnop = (naam, symbool, alter) => basisKnop(
         naam,
         glyphInhoud(SYMBOOL[symbool]),
@@ -617,35 +685,29 @@ export function start(app) {
 
       nieuweGroep([
         basisKnop('Noten invoeren (N)', svgInhoud(SVG_PAD.potlood), openInvoermodus, false, invoermodus),
-        basisKnop('Rust', svgInhoud(SVG_PAD.rust), pasMaakRustAlle, !metNoot),
+        basisKnop('Rust (R)', svgInhoud(SVG_PAD.rust), pasMaakRustAlle, !metNoot),
       ]);
       nieuweGroep([
         duurKnop('64e noot', SYMBOOL.vierenzestigste, 30),
         duurKnop('32e noot', SYMBOOL.tweeendertigste, 60),
-        duurKnop('Zestiende noot (5)', SYMBOOL.zestiende, DUUR.zestiende),
-        duurKnop('Achtste noot (4)', SYMBOOL.achtste, DUUR.achtste),
+        duurKnop('Zestiende noot (1)', SYMBOOL.zestiende, DUUR.zestiende),
+        duurKnop('Achtste noot (2)', SYMBOOL.achtste, DUUR.achtste),
         duurKnop('Kwartnoot (3)', SYMBOOL.kwart, DUUR.kwart),
-        duurKnop('Halve noot (2)', SYMBOOL.half, DUUR.half),
-        duurKnop('Hele noot (1)', SYMBOOL.heel, DUUR.heel),
+        duurKnop('Halve noot (4)', SYMBOOL.half, DUUR.half),
+        duurKnop('Hele noot (5)', SYMBOOL.heel, DUUR.heel),
       ]);
       nieuweGroep([basisKnop(
         'Punt (.)',
-        glyphInhoud(SYMBOOL.punt),
-        () => {
-          pasAlle((huidigePartituur, id) => {
-            const gekozenElement = zoekElement(huidigePartituur, id);
-            const nieuweDuur = GESTIPTE_DUUR.get(gekozenElement.duur) ?? Math.round(gekozenElement.duur * 1.5);
-            return zetDuur(huidigePartituur, id, nieuweDuur);
-          });
-        },
+        glyphInhoud(PUNT_SVG),
+        puntBijGekozen,
         !metKeuze,
         gekozenElementen.length > 0 && gekozenElementen.every((item) => GESTIPTE_DUUR.has(item.duur)),
       )]);
       nieuweGroep([
         alterKnop('Dubbelmol', 'dubbelmol', -2),
-        alterKnop('Mol (M)', 'mol', -1),
-        alterKnop('Herstellingsteken (H)', 'herstellingsteken', 0),
-        alterKnop('Kruis (K)', 'kruis', 1),
+        alterKnop('Mol (-)', 'mol', -1),
+        alterKnop('Herstellingsteken (=)', 'herstellingsteken', 0),
+        alterKnop('Kruis (+)', 'kruis', 1),
         alterKnop('Dubbelkruis', 'dubbelkruis', 2),
       ]);
       nieuweGroep([basisKnop(
@@ -666,6 +728,12 @@ export function start(app) {
         },
         !metNoot,
         Boolean(eersteElement?.overbinding?.begin),
+      ), basisKnop(
+        'Legatoboog (L)',
+        glyphInhoud(LEGATO_SVG),
+        legatoBijGekozen,
+        !metNoot,
+        Boolean(eersteElement?.legato?.begin),
       )]);
 
       // Tuplet-knop met uitklaplijst.
@@ -994,7 +1062,7 @@ export function start(app) {
       maakKnop(
         'Verwijderen',
         PICTOGRAMMEN.verwijderen,
-        () => pas(verwijderAlle(app.stand.partituur, idsVoorBewerking())),
+        verwijderGekozen,
         !isNoot,
       ),
     ]);
@@ -1180,11 +1248,8 @@ export function start(app) {
         invoerDuur = invoerGepunteerd ? invoerDuur / 1.5 : invoerDuur * 1.5;
         invoerGepunteerd = !invoerGepunteerd;
         teken();
-      } else if (toets === '#') {
-        invoerAlter = 1;
-        teken();
-      } else if (toets === 'b') {
-        invoerAlter = -1;
+      } else if (ALTER_TOETSEN[toets] !== undefined && !gebeurtenis.ctrlKey && !gebeurtenis.metaKey) {
+        invoerAlter = ALTER_TOETSEN[toets];
         teken();
       } else if (toets === ' ') voerNootIn(vorigeInvoerToon?.stap ?? 'C', true);
       else if (toets.toLowerCase() === 't') maakTrioolVanLaatsteInvoer();
@@ -1231,7 +1296,7 @@ export function start(app) {
       plakGekopieerdeReeks();
       return;
     }
-    if ((toets === 's' || toets === 'S') && !gebeurtenis.ctrlKey && !gebeurtenis.metaKey && !gebeurtenis.altKey && gekozen !== null && gekozenIds.length === 1 && element) {
+    if (toets === 'S' && gebeurtenis.shiftKey && !gebeurtenis.ctrlKey && !gebeurtenis.metaKey && !gebeurtenis.altKey && gekozen !== null && gekozenIds.length === 1 && element) {
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
       pas(element.soort === 'noot' ? splitsNoot(app.stand.partituur, gekozen) : splitsRust(app.stand.partituur, gekozen));
@@ -1247,7 +1312,7 @@ export function start(app) {
       }
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
-      pas(verwijderAlle(app.stand.partituur, idsVoorBewerking()));
+      verwijderGekozen();
       return;
     }
     if ((toets === 'ArrowRight' || toets === 'ArrowLeft') && gebeurtenis.altKey && !gebeurtenis.ctrlKey && !gebeurtenis.metaKey && !gebeurtenis.shiftKey && gekozen !== null && gekozenIds.length === 1) {
@@ -1330,21 +1395,15 @@ export function start(app) {
       actie = () => pasAlle((partituur, id) => gebeurtenis.shiftKey ? verschuif(partituur, id, 7) : verschuifHalvetoon(partituur, id, 1));
     } else if (toets === 'ArrowDown') {
       actie = () => pasAlle((partituur, id) => gebeurtenis.shiftKey ? verschuif(partituur, id, -7) : verschuifHalvetoon(partituur, id, -1));
-    } else if (toets === '+') {
-      actie = () => pasAlle((partituur, id) => zetAlter(partituur, id, 1));
-    } else if (toets === '-') {
-      actie = () => pasAlle((partituur, id) => zetAlter(partituur, id, -1));
-    } else if (toets === '=') {
-      actie = () => pasAlle((partituur, id) => zetAlter(partituur, id, 0));
+    } else if (ALTER_TOETSEN[toets] !== undefined) {
+      actie = () => pasAlle((partituur, id) => zetAlter(partituur, id, ALTER_TOETSEN[toets]));
     } else if (DUUR_TOETSEN[toets]) {
       const duur = DUUR[DUUR_TOETSEN[toets]];
       actie = () => pasAlle((partituur, id) => zetDuur(partituur, id, duur));
     } else if (toets === '.') {
-      actie = () => pasAlle((huidigePartituur, id) => {
-        const gekozenElement = zoekElement(huidigePartituur, id);
-        const nieuweDuur = GESTIPTE_DUUR.get(gekozenElement.duur) ?? Math.round(gekozenElement.duur * 1.5);
-        return zetDuur(huidigePartituur, id, nieuweDuur);
-      });
+      actie = puntBijGekozen;
+    } else if (toets.toLowerCase() === 'l') {
+      actie = legatoBijGekozen;
     } else if (['a', 'b', 'c', 'd', 'e', 'f', 'g'].includes(toets)
       && !gebeurtenis.ctrlKey && !gebeurtenis.metaKey && !gebeurtenis.altKey
       && !gebeurtenis.shiftKey) {
@@ -1357,8 +1416,6 @@ export function start(app) {
       actie = () => pasAlle((partituur, id) => zetArticulatie(partituur, id, 'accent'));
     } else if (toets.toLowerCase() === 't') {
       actie = pasTriool;
-    } else if (toets.toLowerCase() === 'n') {
-      actie = () => pasAlle((partituur, id) => zetArticulatie(partituur, id, 'tenuto'));
     } else if (toets.toLowerCase() === 'f' && gebeurtenis.shiftKey) {
       actie = () => pasAlle((partituur, id) => zetFermate(partituur, id, !zoekElement(partituur, id).fermate));
     } else if (toets === '~') {
@@ -1414,7 +1471,7 @@ const KNOP_LABEL = {
   rust: ["Rust"], punt: ["Punt"], triool: ["Triool"],
   kruis: ["Kruis"], mol: ["Mol"], herstelling: ["Herstel"], dubbelkruis: ["Dubbelkruis"], dubbelmol: ["Dubbelmol"],
   hoger: ["Omhoog", "arrow-up"], lager: ["Omlaag", "arrow-down"],
-  fermate: ["Fermate"], staccato: ["Staccato"], accent: ["Accent"], tenuto: ["Tenuto"], overbinding: ["Legato"],
+  fermate: ["Fermate"], staccato: ["Staccato"], accent: ["Accent"], tenuto: ["Tenuto"], overbinding: ["Overbinding"],
   "maat klopt": ["Maat klopt", "check"],
   "maatduur herstellen": ["Maatduur", "rotate-ccw"],
   "maat verwijderen": ["Maat wissen", "trash-2"],
@@ -1431,21 +1488,21 @@ const KNOP_LABEL = {
 };
 
 const KNOP_INFO = {
-  heel: ["Hele noot", "1", "heel"],
-  half: ["Halve noot", "2", "half"],
+  heel: ["Hele noot", "5", "heel"],
+  half: ["Halve noot", "4", "half"],
   kwart: ["Kwartnoot", "3", "kwart"],
-  achtste: ["Achtste noot", "4", "achtste"],
-  zestiende: ["Zestiende noot", "5", "zestiende"],
+  achtste: ["Achtste noot", "2", "achtste"],
+  zestiende: ["Zestiende noot", "1", "zestiende"],
   rust: ["Kwartrust", "R", "rustkwart"],
   punt: ["Punt", ".", "punt"],
-  kruis: ["Kruis", "K", "kruis"],
-  mol: ["Mol", "M", "mol"],
-  herstelling: ["Herstellingsteken", "H", "herstellingsteken"],
+  kruis: ["Kruis", "+", "kruis"],
+  mol: ["Mol", "-", "mol"],
+  herstelling: ["Herstellingsteken", "=", "herstellingsteken"],
   dubbelkruis: ["Dubbelkruis", null, "dubbelkruis"],
   dubbelmol: ["Dubbelmol", null, "dubbelmol"],
-  fermate: ["Fermate", null, "fermate"],
-  staccato: ["Staccato", null, "staccato"],
-  accent: ["Accent", null, "accent"],
+  fermate: ["Fermate", "Shift + F", "fermate"],
+  staccato: ["Staccato", "S", "staccato"],
+  accent: ["Accent", "Shift + A", "accent"],
   tenuto: ["Tenuto", null, "tenuto"],
   overbinding: ["Overbinding", null, "overbinding"],
   triool: ["Triool", "T", "triool"],
