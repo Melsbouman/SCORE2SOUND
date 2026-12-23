@@ -68,7 +68,7 @@ export function herkenBladen(paden) {
         const r = herkenGrijs(deel);
         if (!r.raster?.balken?.length) return;
         paginas.push({ blad, breedte: r.breedte, hoogte: r.hoogte, raster: r.raster, schaal: r.schaal, maten: r.maten, balkkoppen: r.balkkoppen,
-          noten: r.noten, voortekens: r.voortekens, rusten: r.rusten, aantallen: r.aantallen, triolen: r.triolen, hokjes: r.hokjes });
+          noten: r.noten, voortekens: r.voortekens, rusten: r.rusten, aantallen: r.aantallen, triolen: r.triolen, hokjes: r.hokjes, systemen: r.systemen });
       } catch (fout) {
         overgeslagen.push({ blad, reden: fout.message });
       }

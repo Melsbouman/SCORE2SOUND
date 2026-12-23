@@ -1,5 +1,7 @@
 // Herkenning, stappen MEASURES, CHORDS, RHYTHMS en PAGE (naar het voorbeeld van Audiveris): van de herkende onderdelen naar het
-// muziekmodel (docs/model.md), voor één partij met één notenbalk en één stem. In eigen code. Werkwijze:
+// muziekmodel (docs/model.md), met één notenbalk en één stem per partij. In eigen code. Werkwijze:
+// 0. Zijn balken tot systemen verbonden (systemen.mjs), dan is elke balk van een systeem een eigen partij, met dezelfde
+//    maten en maatnummers (partijAantal, gedeeldeVakken). Anders is alles na elkaar één partij.
 // 1. De maten komen uit maten.mjs, balk voor balk en bladzijde voor bladzijde. Elke maat krijgt zijn plek op het blad (`vak`),
 //    en de eerste maat van een balk `regelbegin`, de eerste van een bladzijde `paginabegin`.
 // 2. Sleutel, voortekening en maatsoort komen uit de balkkop (kop.mjs) en gelden tot er een andere komt. Zonder gelezen
@@ -45,32 +47,41 @@ export function alterUitVoortekening(stam, kwinten) {
   return 0;
 }
 
-// paginas: [{ blad, raster, schaal, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes }] zoals de
-// herkenningsstappen ze geven (aantallen uit cijfers.mjs, triolen uit groepcijfers.mjs en hokjes uit hokjes.mjs mogen
-// ontbreken). Met metLezing krijgt elke noot en rust `lezing` mee: wat er gezien is, voor maatduurherstel.mjs (dat haalt het er
+// paginas: [{ blad, raster, schaal, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes, systemen }] zoals de
+// herkenningsstappen ze geven (aantallen uit cijfers.mjs, triolen uit groepcijfers.mjs, hokjes uit hokjes.mjs en systemen uit
+// systemen.mjs mogen ontbreken). Met metLezing krijgt elke noot en rust `lezing` mee: wat er gezien is, voor maatduurherstel.mjs (dat haalt het er
 // weer af). Geeft een Partituur.
 export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
-  const maten = [];
-  let sleutel = { teken: 'G', lijn: 2 };
-  let kwinten = 0;
+  const systemen = paginas.flatMap((pagina, p) => {
+    const balken = pagina.raster?.balken ?? [];
+    const groepen = pagina.systemen ?? balken.map((_, b) => [b]);
+    return groepen.map((groep) => ({ pagina, p, groep }));
+  });
+  const aantalPartijen = partijAantal(systemen.map((systeem) => systeem.groep.length));
+  // Zonder partijen onder elkaar is elke balk zijn eigen systeem.
+  const delen = aantalPartijen > 1 ? systemen : systemen.flatMap((systeem) => systeem.groep.map((b) => ({ ...systeem, groep: [b] })));
+  const partijen = Array.from({ length: aantalPartijen }, () => ({ maten: [], sleutel: { teken: 'G', lijn: 2 }, kwinten: 0 }));
   let maatsoort = { teller: 4, noemer: 4 };
-  // Waar een maatsoort begint (index in `maten`), met de opties als de cijfers niet zeker gelezen zijn.
+  // Waar een maatsoort begint (index in de maten), met de opties als de cijfers niet zeker gelezen zijn.
   const grenzen = [];
-  // De hokjes in volgorde, met de maten (index in `maten`) eronder.
+  // De hokjes in volgorde, met de maten (index in de maten) eronder.
   const voltas = [];
-  for (const [p, pagina] of paginas.entries()) {
-    const ia = pagina.schaal?.lijnafstand ?? 20;
-    let eersteVanBlad = true;
-    (pagina.raster?.balken ?? []).forEach((balk, b) => {
+  let vorigBlad = null;
+
+  // De maten van balk `b`: per vak een lijstje (leeg bij een overgeslagen vak, meer bij een meermaatsrust). Sleutel en
+  // voortekening lopen door in `partij`. Waar een maatsoort gelezen is, komt in `gelezen` met het nummer van het vak.
+  const leesBalk = (pagina, p, b, partij, vakken, gelezen) => {
+      const ia = pagina.schaal?.lijnafstand ?? 20;
+      const balk = pagina.raster.balken[b];
       const kop = pagina.balkkoppen?.[b];
-      if (kop?.sleutel) sleutel = { teken: kop.sleutel.soort, lijn: kop.sleutel.lijn };
-      if (kop?.sleutel) kwinten = kop.voortekening?.aantal ?? 0;
+      if (kop?.sleutel) partij.sleutel = { teken: kop.sleutel.soort, lijn: kop.sleutel.lijn };
+      if (kop?.sleutel) partij.kwinten = kop.voortekening?.aantal ?? 0;
       if (kop?.maatsoort) {
         maatsoort = { teller: kop.maatsoort.teller, noemer: kop.maatsoort.noemer };
         if (kop.maatsoort.symbool === 'C') maatsoort.symbool = 'common';
         if (kop.maatsoort.symbool === 'alla-breve') maatsoort.symbool = 'cut';
-        grenzen.push({ vanaf: maten.length, maatsoort, opties: kop.maatsoortOpties ?? null });
-      } else if (kop?.maatsoortOpties?.length) grenzen.push({ vanaf: maten.length, opties: kop.maatsoortOpties });
+        gelezen.push({ vak: 0, maatsoort, opties: kop.maatsoortOpties ?? null });
+      } else if (kop?.maatsoortOpties?.length) gelezen.push({ vak: 0, opties: kop.maatsoortOpties });
       const noten = pagina.noten?.[b] ?? [];
       const tekens = new Map((pagina.voortekens?.[b] ?? []).map((teken) => [teken.kop, teken]));
       // Per nootkop het groepje waar hij in staat (groepcijfers.mjs): { aantal, normaal, plek, lengte }.
@@ -82,20 +93,18 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
       const rusten = pagina.rusten?.[b] ?? [];
       const aantallen = pagina.aantallen?.[b] ?? [];
       let meermaats = 0;
-      const vakken = pagina.maten?.[b]?.maten ?? [];
       const strepen = pagina.maten?.[b]?.strepen ?? [];
-      const eersteMaat = maten.length;
-      let eersteVanBalk = true;
-      vakken.forEach((vak, m) => {
+      return vakken.map((vak, m) => {
+        const maten = [];
         // Een wissel midden in de regel (kop.mjs) aan het begin van deze maat: vanaf hier de nieuwe voortekening en/of maatsoort.
         const wissel = (kop?.wissels ?? []).find((w) => Math.abs(w.x - vak.links) <= ia * 1.5);
-        if (wissel?.voortekening) kwinten = wissel.voortekening.aantal;
+        if (wissel?.voortekening) partij.kwinten = wissel.voortekening.aantal;
         if (wissel?.maatsoort) {
           maatsoort = { teller: wissel.maatsoort.teller, noemer: wissel.maatsoort.noemer };
           if (wissel.maatsoort.symbool === 'C') maatsoort.symbool = 'common';
           if (wissel.maatsoort.symbool === 'alla-breve') maatsoort.symbool = 'cut';
-          grenzen.push({ vanaf: maten.length, maatsoort, opties: wissel.maatsoortOpties ?? null });
-        } else if (wissel?.maatsoortOpties?.length) grenzen.push({ vanaf: maten.length, opties: wissel.maatsoortOpties });
+          gelezen.push({ vak: m, maatsoort, opties: wissel.maatsoortOpties ?? null });
+        } else if (wissel?.maatsoortOpties?.length) gelezen.push({ vak: m, opties: wissel.maatsoortOpties });
         const lengte = (maatsoort.teller * 4 * TIKKEN_PER_KWART) / maatsoort.noemer;
         const binnen = (x) => x >= vak.links && (x < vak.rechts || (m === vakken.length - 1 && x <= vak.rechts));
         const gebeurtenissen = [];
@@ -104,17 +113,15 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
         gebeurtenissen.sort((p1, p2) => p1.x - p2.x || (p1.noot && p2.noot ? p1.noot.stap - p2.noot.stap : 0));
         // Een eerste 'maat' waarin alleen de balkkop staat (sleutel, voortekening, maatsoort en dan een herhaalteken of dubbele
         // streep, verder van het begin dan maten.mjs zelf herkent; hooguit drie lijnafstanden na de balkkop): geen maat.
-        if (m === 0 && !gebeurtenissen.length && kop?.sleutel && vakken.length > 1 && vak.rechts <= kop.einde + ia * 3) return;
+        if (m === 0 && !gebeurtenissen.length && kop?.sleutel && vakken.length > 1 && vak.rechts <= kop.einde + ia * 3) return maten;
         const basis = {
-          nummer: '', index: 0, opmaat: false, regelbegin: eersteVanBalk, paginabegin: eersteVanBlad,
-          maatsoort: { ...maatsoort }, toonsoort: { kwinten, modus: 'majeur' },
-          sleutels: [{ teken: sleutel.teken, lijn: sleutel.lijn, notenbalk: 1, octaafVerschuiving: 0 }],
+          nummer: '', index: 0, opmaat: false, regelbegin: false, paginabegin: false,
+          maatsoort: { ...maatsoort }, toonsoort: { kwinten: partij.kwinten, modus: 'majeur' },
+          sleutels: [{ teken: partij.sleutel.teken, lijn: partij.sleutel.lijn, notenbalk: 1, octaafVerschuiving: 0 }],
           tempo: null, herhaling: { begin: false, eind: false, keer: 2 },
           vak: { blad: pagina.blad ?? p + 1, links: vak.links, rechts: vak.rechts, boven: vak.boven, onder: vak.onder },
           elementen: [],
         };
-        eersteVanBlad = false;
-        eersteVanBalk = false;
         // De maatstreep aan het eind van deze maat: dubbel of eind.
         const streep = strepen.find((s) => Math.abs((s.links + s.rechts) / 2 - vak.rechts) <= ia);
         // Herhaaltekens (maten.mjs): punten rechts van de streep aan het begin van de maat, of links van de streep aan het eind.
@@ -134,7 +141,7 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
           meermaats += 1;
           const n = aantal && aantal > 0 ? aantal : 1;
           for (let i = 0; i < n; i += 1) {
-            const maat = { ...structuredClone(basis), regelbegin: basis.regelbegin && i === 0, paginabegin: basis.paginabegin && i === 0 };
+            const maat = structuredClone(basis);
             // De verborgen maten hebben geen eigen plek op het blad (zoals bij meermaatsrust.mjs).
             if (i === 0) maat.maatrust = n; else { maat.verborgen = true; delete maat.vak; }
             // Een herhaling begint op de eerste maat van de rust en eindigt op de laatste, net als de maatstreep.
@@ -146,7 +153,7 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
             });
             maten.push(maat);
           }
-          return;
+          return maten;
         }
         const maat = structuredClone(basis);
         // Voortekens gelden tot het eind van de maat op dezelfde plek (dezelfde stam en hetzelfde octaaf).
@@ -171,11 +178,11 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
             continue;
           }
           const { noot } = g;
-          const plaats = nootOpStap(noot.stap, sleutel);
+          const plaats = nootOpStap(noot.stap, partij.sleutel);
           const sleutelNaam = `${plaats.stap}${plaats.octaaf}`;
           const teken = tekens.get(g.k);
           if (teken) geldend.set(sleutelNaam, ALTER[teken.soort]);
-          const alter = geldend.has(sleutelNaam) ? geldend.get(sleutelNaam) : alterUitVoortekening(plaats.stap, kwinten);
+          const alter = geldend.has(sleutelNaam) ? geldend.get(sleutelNaam) : alterUitVoortekening(plaats.stap, partij.kwinten);
           // In een akkoord (bijna dezelfde x als de vorige kop, of dezelfde stok: bij een secunde staat een kop ernaast) start
           // de noot met de vorige mee.
           const zelfdeStok = noot.stok && vorigeNoot?.noot.stok && Math.abs(noot.stok.x - vorigeNoot.noot.stok.x) <= Math.max(2, ia * 0.2);
@@ -219,17 +226,53 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
         }
         zetBalken(maat.elementen.filter((e) => e.soort === 'noot' && !e.akkoord), bijElement, ia);
         maten.push(maat);
+        return maten;
       });
-      // De maten van deze balk onder een hokje: het midden van de maat ligt onder het hokje.
+  };
+
+  for (const { pagina, p, groep } of delen) {
+    const ia = pagina.schaal?.lijnafstand ?? 20;
+    const vakken = groep.length > 1 ? gedeeldeVakken(pagina, groep, ia) : groep.map((b) => pagina.maten?.[b]?.maten ?? []);
+    const gelezen = [];
+    const perBalk = groep.map((b, k) => leesBalk(pagina, p, b, partijen[k], vakken[k], gelezen));
+    // Per vak evenveel maten in elke partij: wat ontbreekt (een balk minder in dit systeem, een ongelezen meermaatsrust)
+    // wordt een hele rust, nooit een noot.
+    const eerste = partijen[0].maten.length;
+    const plekken = [];
+    const aantalVakken = Math.max(0, ...vakken.map((v) => v.length));
+    for (let m = 0; m < aantalVakken; m += 1) {
+      for (const lezing of gelezen) if (lezing.vak === m) grenzen.push({ ...lezing, vanaf: partijen[0].maten.length });
+      const lijsten = perBalk.map((lijst) => lijst[m] ?? []);
+      const langste = lijsten.reduce((lang, lijst) => (lijst.length > lang.length ? lijst : lang), []);
+      langste.forEach((voorbeeld, i) => {
+        const nieuw = partijen.map((partij, k) => lijsten[k]?.[i] ?? vulMaat(voorbeeld, partij));
+        const begin = { regelbegin: partijen[0].maten.length === eerste, paginabegin: vorigBlad !== pagina };
+        const eindHerhaling = nieuw.some((maat) => maat.herhaling.eind);
+        const beginHerhaling = nieuw.some((maat) => maat.herhaling.begin);
+        const maatstreep = nieuw.find((maat) => maat.maatstreep)?.maatstreep;
+        plekken.push(nieuw.find((maat) => maat.vak)?.vak);
+        nieuw.forEach((maat, k) => {
+          Object.assign(maat, begin);
+          maat.herhaling.begin = beginHerhaling;
+          maat.herhaling.eind = eindHerhaling;
+          if (maatstreep && !eindHerhaling) maat.maatstreep = maatstreep; else delete maat.maatstreep;
+          partijen[k].maten.push(maat);
+        });
+        vorigBlad = pagina;
+      });
+    }
+    // Een kop zonder vakken: de lezing geldt vanaf de volgende maat.
+    if (!aantalVakken) for (const lezing of gelezen) grenzen.push({ ...lezing, vanaf: eerste });
+    // De maten van dit systeem onder een hokje: het midden van de maat ligt onder het hokje.
+    for (const b of groep) {
       for (const hokje of pagina.hokjes?.[b] ?? []) {
         const onder = [];
-        for (let i = eersteMaat; i < maten.length; i += 1) {
-          const vak = maten[i].vak;
-          if (vak && (vak.links + vak.rechts) / 2 >= hokje.links && (vak.links + vak.rechts) / 2 <= hokje.rechts) onder.push(i);
-        }
+        plekken.forEach((vak, i) => {
+          if (vak && (vak.links + vak.rechts) / 2 >= hokje.links && (vak.links + vak.rechts) / 2 <= hokje.rechts) onder.push(eerste + i);
+        });
         if (onder.length) voltas.push({ nummers: hokje.nummers ?? [], maten: onder });
       }
-    });
+    }
   }
   let vorigeNummers = [];
   for (const volta of voltas) {
@@ -237,17 +280,93 @@ export function bouwPartituur(paginas, { titel = '', metLezing = false } = {}) {
     vorigeNummers = nummers;
     const eerste = volta.maten[0];
     const laatste = volta.maten.at(-1);
-    maten[eerste].volta = { nummers: [...nummers], begin: true, eind: eerste === laatste };
-    if (laatste !== eerste) maten[laatste].volta = { nummers: [...nummers], begin: false, eind: true };
+    for (const { maten } of partijen) {
+      maten[eerste].volta = { nummers: [...nummers], begin: true, eind: eerste === laatste };
+      if (laatste !== eerste) maten[laatste].volta = { nummers: [...nummers], begin: false, eind: true };
+    }
   }
-  kiesMaatsoorten(maten, grenzen);
-  maten.forEach((maat, i) => { maat.index = i; maat.nummer = String(i + 1); });
+  kiesSamen(partijen.map((partij) => partij.maten), grenzen);
+  for (const { maten } of partijen) maten.forEach((maat, i) => { maat.index = i; maat.nummer = String(i + 1); });
   return {
     versie: 1, titel, componist: '', arrangeur: '',
-    partijen: [{
-      id: 'P1', naam: '', afkorting: '', instrument: { midiProgramma: 0, transpositie: { chromatisch: 0, diatonisch: 0 } }, maten,
-    }],
+    partijen: partijen.map(({ maten }, k) => ({
+      id: `P${k + 1}`, naam: aantalPartijen > 1 ? `Partij ${k + 1}` : '', afkorting: '',
+      instrument: { midiProgramma: 0, transpositie: { chromatisch: 0, diatonisch: 0 } }, maten,
+    })),
   };
+}
+
+// Hoeveel partijen klinken tegelijk? `groottes`: het aantal balken per systeem. Alleen als elk systeem dezelfde N balken
+// heeft of er maar een (de partij speelt daar eenstemmig), en de meeste balken in zo'n systeem van N staan. Anders, bij
+// twijfel dus, 1: alle balken na elkaar.
+function partijAantal(groottes) {
+  const n = Math.max(1, ...groottes);
+  const totaal = groottes.reduce((som, g) => som + g, 0);
+  const samen = groottes.filter((g) => g === n).length * n;
+  return n > 1 && groottes.every((g) => g === n || g === 1) && samen * 2 >= totaal ? n : 1;
+}
+
+// De vakken van de balken van een systeem met dezelfde maatgrenzen. Een maatstreep die maar in een deel van de balken gezien
+// is, telt als minstens de helft hem heeft; bij precies de helft alleen als er in de andere balken geen noot of rust op die
+// plek staat (dan is het daar geen stok maar een gemiste streep).
+function gedeeldeVakken(pagina, groep, ia) {
+  const eigen = groep.map((b) => pagina.maten?.[b]?.maten ?? []);
+  const gezien = eigen.flatMap((vakken, k) => vakken.slice(0, -1).map((vak) => ({ x: vak.rechts, k }))).sort((a, b) => a.x - b.x);
+  const bundels = [];
+  for (const streep of gezien) {
+    if (bundels.length && streep.x - bundels.at(-1).at(-1).x <= ia * 1.5) bundels.at(-1).push(streep);
+    else bundels.push([streep]);
+  }
+  const grenzen = bundels.flatMap((bundel) => {
+    const met = new Set(bundel.map((streep) => streep.k));
+    const x = bundel.reduce((som, streep) => som + streep.x, 0) / bundel.length;
+    if (met.size * 2 > groep.length) return [x];
+    if (met.size * 2 < groep.length) return [];
+    const bezet = groep.some((b, k) => !met.has(k)
+      && [...(pagina.noten?.[b] ?? []), ...(pagina.rusten?.[b] ?? [])].some((ding) => Math.abs(ding.x - x) <= ia * 0.8));
+    return bezet ? [] : [x];
+  });
+  return eigen.map((vakken) => {
+    if (!vakken.length) return [];
+    const bij = (kant, x) => vakken.find((vak) => Math.abs(vak[kant] - x) <= ia * 1.5)?.[kant] ?? Math.round(x);
+    return [...grenzen, null].map((grens, i) => ({
+      ...vakken[0],
+      links: i ? bij('links', grenzen[i - 1]) : vakken[0].links,
+      rechts: grens === null ? vakken.at(-1).rechts : bij('rechts', grens),
+    }));
+  });
+}
+
+// Een maat voor een partij die hier niets te spelen heeft: een hele rust, met de sleutel en voortekening van die partij.
+function vulMaat(voorbeeld, partij) {
+  const maat = structuredClone(voorbeeld);
+  delete maat.vak;
+  delete maat.maatrust;
+  delete maat.verborgen;
+  maat.toonsoort = { kwinten: partij.kwinten, modus: 'majeur' };
+  maat.sleutels = [{ teken: partij.sleutel.teken, lijn: partij.sleutel.lijn, notenbalk: 1, octaafVerschuiving: 0 }];
+  const duur = (maat.maatsoort.teller * 4 * TIKKEN_PER_KWART) / maat.maatsoort.noemer;
+  maat.elementen = [{ soort: 'rust', start: 0, duur, stem: 1, notenbalk: 1, heleMaat: true, zekerheid: 0.3 }];
+  return maat;
+}
+
+// De maatsoort geldt voor alle partijen tegelijk: kiezen op de maten samen (de inhoud van elke partij telt), en dan overnemen.
+function kiesSamen(perPartij, grenzen) {
+  if (perPartij.length === 1) return kiesMaatsoorten(perPartij[0], grenzen);
+  const samen = perPartij[0].map((_, i) => {
+    const gevuld = perPartij.map((maten) => maten[i]).filter((maat) => !maat.verborgen && !maat.maatrust
+      && !maat.elementen.some((e) => e.heleMaat));
+    return { elementen: structuredClone((gevuld.length ? gevuld : [perPartij[0][i]]).flatMap((maat) => maat.elementen)) };
+  });
+  kiesMaatsoorten(samen, grenzen);
+  for (const maten of perPartij) {
+    maten.forEach((maat, i) => {
+      maat.maatsoort = { ...samen[i].maatsoort };
+      const duur = (maat.maatsoort.teller * 4 * TIKKEN_PER_KWART) / maat.maatsoort.noemer;
+      for (const e of maat.elementen) if (e.heleMaat) e.duur = duur;
+    });
+  }
+  return undefined;
 }
 
 // Noten onder één waardestreep krijgen `balk`: 'begin', 'midden' of 'eind'. Twee noten na elkaar horen bij dezelfde streep als
