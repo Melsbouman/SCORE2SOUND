@@ -177,3 +177,17 @@ test('rechtop: een vel met een grote ruimte en overal dezelfde maat blijft heel'
   const uit = zetRechtop(onderElkaar({ balken: 3, lijnafstand: 16, afstandBalken: 150 }, { balken: 3, lijnafstand: 16, afstandBalken: 150 }));
   assert.equal(uit.length, 1);
 });
+
+test('rechtop: ruis in een grote lege ruimte onderaan is geen tweede stuk', () => {
+  const { beeld } = maakBlad({ breedte: 1200, hoogte: 800, boven: 60, balken: 4, lijnafstand: 13, afstandBalken: 150 });
+  const pixels = new Uint8Array(1200 * 2200).fill(255);
+  pixels.set(beeld.pixels);
+  let zaad = 7;
+  for (let i = 1200 * 800; i < pixels.length; i += 1) {
+    zaad = (Math.imul(zaad, 1103515245) + 12345) >>> 0;
+    if ((zaad >>> 8) / 2 ** 24 < 0.2) pixels[i] = 0;
+  }
+  const uit = zetRechtop({ breedte: 1200, hoogte: 2200, pixels });
+  assert.equal(uit.length, 1);
+  assert.equal(uit[0].herkomst.helft, null);
+});
