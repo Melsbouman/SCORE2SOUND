@@ -337,3 +337,57 @@ test('een open kop met een streep aan maar een kant onder de balk telt niet', ()
   assert.deepEqual(soorten(blad('half', -3)), []);
   assert.deepEqual(soorten(blad('zwart', -3)), ['zwart']);
 });
+
+// Een zwart vlak (schuin met helling) voor waardestrepen en gaatjes.
+const vul = (beeld, x0, x1, boven, dik, helling = 0, kleur = 0) => {
+  for (let x = x0; x <= x1; x += 1) {
+    const t = Math.round(boven + helling * (x - x0));
+    for (let y = t; y < t + dik; y += 1) beeld.pixels[y * beeld.breedte + x] = kleur;
+  }
+};
+
+test('in het einde van een schuine dikke waardestreep en in een kort streepje van een zestiende zit geen kop', () => {
+  const blad = (extra) => bladMetKoppen([], { extra: (alles) => extra(alles.beeld, Math.round(alles.verwacht.balken[0].lijnen[0].a)) });
+  // Een dubbele streep die tot een dik schuin vlak is dichtgelopen, tussen twee stokken onder de balk.
+  const streep = blad((beeld, a) => {
+    vul(beeld, 300, 350, a + 88, 22, 0.15);
+    vul(beeld, 300, 301, a + 20, 72);
+    vul(beeld, 349, 350, a + 20, 80);
+  });
+  assert.deepEqual(soortenOp(streep), []);
+  // Een kort streepje aan de stok, boven de lange streep.
+  const stompje = blad((beeld, a) => {
+    vul(beeld, 374, 399, a + 63, 15, 0.1);
+    vul(beeld, 398, 400, a - 10, 110);
+    vul(beeld, 300, 460, a + 90, 11, 0.1);
+  });
+  assert.deepEqual(soortenOp(stompje), []);
+});
+
+test('het wit tussen twee schuine waardestrepen is geen gaatje van een halve noot', () => {
+  // [helling, dikte van een streep, wit ertussen, lengte, hoogte onder de balk]
+  for (const [helling, dik, wit, lang, onder] of [[0.2, 9, 3, 60, 64], [0.2, 11, 5, 40, 64], [0.2, 9, 5, 50, 64]]) {
+    const { beeld } = bladMetKoppen([], { extra: ({ beeld, verwacht }) => {
+      const a = Math.round(verwacht.balken[0].lijnen[0].a);
+      vul(beeld, 300, 300 + lang, a + onder, dik, helling);
+      vul(beeld, 300, 300 + lang, a + onder + dik + wit, dik, helling);
+      const eind = onder + 10 + dik * 2 + wit;
+      vul(beeld, 300, 301, a - 10, eind);
+      vul(beeld, 299 + lang, 300 + lang, a - 10, eind + Math.round(helling * lang));
+    } });
+    const zw = zwartWit(beeld);
+    const schaal = meetSchaal(zw);
+    const raster = vindBalken(zw, schaal);
+    assert.deepEqual(zoekNootkoppen(verwijderLijnen(zw, raster, schaal), raster, schaal, { zw }).flat(), []);
+  }
+});
+
+test('een tweede kop op dezelfde plek, een halve kop opzij en minder dan een stap hoger, is dezelfde kop', () => {
+  const blad = bladMetKoppen([{ balk: 0, x: 200, stap: 5, soort: 'zwart' }], {
+    extra: ({ beeld, verwacht, stempel, lijnafstand }) => {
+      const y = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * lijnafstand);
+      stempel('kop-zwart', 213, y - 10);
+    },
+  });
+  assert.equal(soortenOp(blad).length, 1);
+});
