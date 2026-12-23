@@ -615,3 +615,9 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
   .lint .lint__tabs, .lint .lint__paneel, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
   .lint .lint__tabs::-webkit-scrollbar, .lint .lint__paneel::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
 }
+
+/* Paneel om te transponeren, onder de knoppenbalk */
+.editor__transponeer { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px 10px; color: var(--kleur-donker); background: var(--kleur-vlak); border-top: 1px solid var(--kleur-lijn); }
+.editor__transponeer label { display: grid; flex: 0 1 220px; gap: 2px; min-width: 0; font-size: 0.8rem; }
+@media (max-width: 600px) { .editor__transponeer label { flex: 1 1 130px; } }
+.editor__transponeer select { width: 100%; }
