@@ -16,10 +16,19 @@ export function toonhoogteOpHoogte(sleutel, kwinten, stappen) {
     - 2 * (sleutel.lijn - 1);
   const plek = onderste + stappen;
   const stap = STAPPEN[((plek % 7) + 7) % 7];
-  const alter = kwinten > 0
-    ? (KRUISEN.indexOf(stap) < kwinten ? 1 : 0)
-    : (6 - KRUISEN.indexOf(stap) < -kwinten ? -1 : 0);
-  return { stap, alter, octaaf: Math.floor(plek / 7) };
+  return { stap, alter: alterUitToonsoort(stap, kwinten), octaaf: Math.floor(plek / 7) };
+}
+
+function alterUitToonsoort(stap, kwinten) {
+  if (kwinten > 0) return KRUISEN.indexOf(stap) < kwinten ? 1 : 0;
+  return 6 - KRUISEN.indexOf(stap) < -kwinten ? -1 : 0;
+}
+
+// Het voorteken dat op deze plek geldt: dat van de laatste gelijke noot eerder in de maat, anders dat van de toonsoort.
+export function alterOpPlek(maat, stap, octaaf, start) {
+  const eerder = maat?.elementen.findLast((element) => element.soort === 'noot' && element.start < start
+    && element.toonhoogte?.stap === stap && element.toonhoogte.octaaf === octaaf);
+  return eerder ? eerder.toonhoogte.alter : alterUitToonsoort(stap, maat?.toonsoort?.kwinten ?? 0);
 }
 
 // Een lange rust heeft meerdere beginplekken: om de gekozen duur, over de breedte van de rust verdeeld.
@@ -37,10 +46,7 @@ export function zetNootOpKlik(partituur, { partijId, maatIndex, rust, fractie, s
   const toonhoogte = toonhoogteOpHoogte(sleutel, maat.toonsoort?.kwinten ?? 0, stappen);
   if (!toonhoogte) return null;
   const start = startInRust(rust, fractie, duur);
-  // Een voorteken eerder in de maat blijft gelden.
-  const eerder = maat.elementen.findLast((element) => element.soort === 'noot' && element.start < start
-    && element.toonhoogte?.stap === toonhoogte.stap && element.toonhoogte.octaaf === toonhoogte.octaaf);
-  if (eerder) toonhoogte.alter = eerder.toonhoogte.alter;
+  toonhoogte.alter = alterOpPlek(maat, toonhoogte.stap, toonhoogte.octaaf, start);
 
   let nieuw = schrijfNootMetOverbinding(partituur, partijId, maatIndex, start, duur, toonhoogte);
   const maten = nieuw.partijen.find((partij) => partij.id === partijId).maten;

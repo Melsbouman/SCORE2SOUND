@@ -202,3 +202,15 @@ test('een fermate mag op een rust', () => {
   const nieuw = voerPaletActieUit(stuk(), actie('articulatie-fermate'), { partijId: 'P1', maatIndex: 2, elementId: 'n-P1-2-0' });
   assert.equal(nieuw.partijen[0].maten[2].elementen[0].fermate, true);
 });
+
+test('een teken dat twee gelijke noten in een akkoord zou geven wordt geweigerd', () => {
+  const partituur = stuk();
+  const maat = partituur.partijen[0].maten[0];
+  const noot = (alter) => ({
+    soort: 'noot', start: 0, duur: 480, stem: 1, notenbalk: 1, toonhoogte: { stap: 'F', alter, octaaf: 4 },
+    articulaties: [], overbinding: { begin: false, eind: false }, zekerheid: 1,
+  });
+  maat.elementen = [noot(0), { ...noot(1), akkoord: true }];
+  const nieuw = voerPaletActieUit(partituur, { soort: 'voorteken', waarde: 1 }, { partijId: 'P1', maatIndex: 0, elementId: 'n-P1-0-0' });
+  assert.deepEqual(nieuw.partijen[0].maten[0].elementen.map((element) => element.toonhoogte.alter), [0, 1]);
+});
