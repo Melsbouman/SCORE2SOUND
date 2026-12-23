@@ -10,14 +10,27 @@ export function naarTekst(bytes) {
   return uit;
 }
 
-// FlateDecode (zlib) uitpakken; een kapotte stroom geeft lege bytes in plaats van een fout.
+// FlateDecode (zlib) uitpakken. Sommige pdf's zetten na de stroom nog bytes, of de stroom is afgebroken: dan geeft de
+// DecompressionStream een fout, en houden we wat er tot dan toe uit kwam. Een kapotte stroom geeft zo lege bytes.
 export async function inflate(ruw) {
+  const delen = [];
   try {
-    const stroom = new Blob([ruw]).stream().pipeThrough(new DecompressionStream('deflate'));
-    return new Uint8Array(await new Response(stroom).arrayBuffer());
+    const lezer = new Blob([ruw]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+    for (;;) {
+      const { value, done } = await lezer.read();
+      if (done) break;
+      delen.push(value);
+    }
   } catch {
-    return new Uint8Array(0);
+    // Wat al uitgepakt is, blijft staan.
   }
+  const uit = new Uint8Array(delen.reduce((som, deel) => som + deel.length, 0));
+  let plek = 0;
+  for (const deel of delen) {
+    uit.set(deel, plek);
+    plek += deel.length;
+  }
+  return uit;
 }
 
 const verwijzingIn = (tekst, sleutel) => {
@@ -114,23 +127,25 @@ function zoekPaginas(objecten) {
   const catalogus = [...objecten.values()].find((object) => /\/Type\s*\/Catalog/.test(object.woordenboek));
   const uit = [];
   const bezocht = new Set();
-  const bezoek = (nummer, geerfd, geerfdeMaat) => {
+  const bezoek = (nummer, geerfd, geerfdeMaat, geerfdeDraai) => {
     const object = objecten.get(nummer);
     if (!object || bezocht.has(nummer)) return;
     bezocht.add(nummer);
     const eigen = woordenboekBij(object.woordenboek, 'Resources', objecten);
     const bronnen = eigen != null ? `/Resources << ${eigen} >>` : geerfd;
-    const woordenboek = `${object.woordenboek} ${bronnen}`;
+    const draai = object.woordenboek.match(/\/Rotate\s+(-?\d+)/)?.[1];
+    // Een geërfde /Rotate zetten we erachter, zodat wie de pagina leest hem ziet.
+    const woordenboek = `${object.woordenboek} ${bronnen}${draai == null && geerfdeDraai != null ? ` /Rotate ${geerfdeDraai}` : ''}`;
     const maat = object.woordenboek.match(/\/MediaBox\s*\[([^\]]*)\]/)?.[1].trim().split(/\s+/).map(Number) ?? geerfdeMaat;
     if (/\/Type\s*\/Pages/.test(object.woordenboek)) {
       const kinderen = object.woordenboek.match(/\/Kids\s*\[([^\]]*)\]/)?.[1] ?? '';
-      for (const [, kind] of kinderen.matchAll(/(\d+)\s+\d+\s+R/g)) bezoek(Number(kind), bronnen, maat);
+      for (const [, kind] of kinderen.matchAll(/(\d+)\s+\d+\s+R/g)) bezoek(Number(kind), bronnen, maat, draai ?? geerfdeDraai);
     } else if (/\/Type\s*\/Page\b/.test(object.woordenboek)) {
       uit.push({ nummer, woordenboek, maat: maat ?? [0, 0, 612, 792] });
     }
   };
   const wortel = catalogus ? verwijzingIn(catalogus.woordenboek, 'Pages') : null;
-  if (wortel != null) bezoek(wortel, '', null);
+  if (wortel != null) bezoek(wortel, '', null, null);
   return uit;
 }
 
