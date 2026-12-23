@@ -19,7 +19,11 @@ let luister;
 let berichten = [];
 globalThis.self = { addEventListener: (_, functie) => { luister = functie; } };
 globalThis.postMessage = (bericht) => berichten.push(bericht);
-globalThis.createImageBitmap = async () => ({ width: foto.breedte, height: foto.hoogte });
+let bronnen = []; // waar createImageBitmap van ontcijfert: het bestand (een Blob) of een al ontcijferd beeld
+globalThis.createImageBitmap = async (bron, opties) => {
+  bronnen.push(bron);
+  return { width: opties?.resizeWidth ?? foto.breedte, height: opties?.resizeHeight ?? foto.hoogte };
+};
 globalThis.OffscreenCanvas = class {
   constructor(width, height) { this.width = width; this.height = height; }
 
@@ -71,4 +75,11 @@ test('worker: een staande scan geeft hetzelfde als Node, zonder draaien', async 
   assert.equal(uit.soort, 'klaar', uit.tekst);
   assert.deepEqual(uit.partituur.bron.bladen.map((b) => b.herkomst), [{ pagina: 1, draai: 0, helft: null }]);
   assert.deepEqual(uit.partituur, herkenPartituur([beeld], { titel: 'proef' }).partituur);
+});
+
+test('worker: een breed beeld wordt één keer ontcijferd en vanuit dat beeld verkleind', async () => {
+  bronnen = [];
+  await inBrowser({ breedte: 5200, hoogte: 40, pixels: new Uint8Array(5200 * 40).fill(255) });
+  assert.equal(bronnen.length, 2);
+  assert.deepEqual(bronnen.map((bron) => bron instanceof Blob), [true, false]);
 });
