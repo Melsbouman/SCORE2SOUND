@@ -47,23 +47,11 @@ export async function leesZipBrowser(buffer) {
         if (methode === 0) {
           bestanden.set(naam, gegevens);
         } else if (methode === 8) {
-          const decompressStream = new DecompressionStream('deflate-raw');
-          const reader = decompressStream.readable.getReader();
-
-          const chunks = [];
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            if (value) chunks.push(value);
-          }
-
-          const decompressed = new Uint8Array(chunks.reduce((acc, chunk) => acc + chunk.length, 0));
-          let offset = 0;
-          for (const chunk of chunks) {
-            decompressed.set(chunk, offset);
-            offset += chunk.length;
-          }
-          bestanden.set(naam, decompressed);
+          // Schrijven en lezen tegelijk: zonder invoer blijft de stroom eeuwig wachten.
+          const uitgepakt = new Blob([gegevens]).stream()
+            .pipeThrough(new DecompressionStream('deflate-raw'));
+          const bytes = await new Response(uitgepakt).arrayBuffer().catch(() => { throw new Error(FOUT); });
+          bestanden.set(naam, new Uint8Array(bytes));
         } else {
           throw new Error(FOUT);
         }

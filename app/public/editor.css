@@ -612,6 +612,47 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 
 /* Telefoon en tablet: de werkbalkrijen blijven schuifbaar, zonder dikke schuifbalk eronder. */
 @media (max-width: 899px) {
-  .lint .lint__tabs, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
-  .lint .lint__tabs::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
+  .lint .lint__tabs, .lint .lint__paneel, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
+  .lint .lint__tabs::-webkit-scrollbar, .lint .lint__paneel::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
+}
+
+/* Paneel om te transponeren, onder de knoppenbalk */
+.editor__transponeer { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 8px 10px; color: var(--kleur-donker); background: var(--kleur-vlak); border-top: 1px solid var(--kleur-lijn); }
+.editor__transponeer label { display: grid; flex: 0 1 220px; gap: 2px; min-width: 0; font-size: 0.8rem; }
+@media (max-width: 600px) { .editor__transponeer label { flex: 1 1 130px; } }
+.editor__transponeer select { width: 100%; }
+
+/* Meldregels in een eigen strook onderaan de knoppenbalk: kiezen of loslaten verandert de hoogte niet. */
+.lint .editor-knoppenbalk.editor-knoppenbalk { position: relative; padding-bottom: 20px; }
+.lint .editor-knoppenbalk .editor__status, .lint .editor-knoppenbalk .editor__selectie { position: absolute; bottom: 2px; margin: 0; font-size: 0.75rem; line-height: 16px; white-space: nowrap; }
+.lint .editor-knoppenbalk .editor__status { left: 8px; z-index: 1; background: var(--kleur-vlak); }
+.lint .editor-knoppenbalk .editor__selectie { right: 8px; }
+/* Een rij die zo nodig schuift, zodat de knoppen van een gekozen noot of maat er geen rij bij maken. */
+.lint .editor-knoppenbalk.editor-knoppenbalk { flex-wrap: nowrap; overflow: auto hidden; }
+.lint .editor-knoppenbalk .editor-knoppengroep { flex: none; }
+.lint .editor-knoppenbalk .editor-knoppengroep__knoppen { flex-wrap: nowrap; }
+/* Smaller dan 1200: de schuifbalk staat er altijd, anders verspringt de hoogte als hij verschijnt. */
+@media (max-width: 1199px) { .lint .editor-knoppenbalk.editor-knoppenbalk { overflow-x: scroll; } }
+/* Bureaublad: de lage tabbladen krijgen dezelfde hoogte als Noten en Afspelen, zodat de muziek niet verspringt. */
+@media (min-width: 900px) { .werkvlak > .lint .lint__paneel { min-height: 110px; } }
+/* Hoog bureaublad: ook alleen pictogrammen (de naam staat in de tooltip); met woorden komen er bij een keuze rijen bij. */
+@media (min-width: 900px) and (min-height: 901px) {
+  .lint .editor-knoppenbalk .editor-knoppengroep__kop { display: none; }
+  .lint .editor-knoppenbalk .editor-knoppengroep__knoppen { flex-wrap: nowrap; }
+  .lint .editor-knoppenbalk.editor-knoppenbalk { gap: 2px 4px; padding-inline: 6px; align-items: center; }
+  .lint .editor-knoppenbalk .editor-knoppengroep { padding-right: 4px; gap: 0; }
+  .lint .editor-knoppenbalk .editor-knoppengroep__knoppen { gap: 0; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom { width: auto; flex: none; min-width: 30px; max-width: none; min-height: 34px; height: 34px; padding: 0 4px; }
+  .lint .editor-knoppenbalk select.editor__knop { height: 34px; max-width: 5rem; padding: 0 4px; }
+  .lint .editor-knoppenbalk button.editor-knop--kolom:not([aria-label*="erhaling"]) :is(.editor-knop__icoon, .muzieksymbool) + .editor-knop__label { display: none; }
+  .lint .editor-knoppenbalk button[aria-label*="erhaling"] .editor-knop__icoon { display: none; }
+}
+
+/* Toontoetsen bij het invoeren: alleen op een telefoon of aanraakscherm, waar je geen letters typt. */
+.editor__toontoetsen { display: none; }
+@media (max-width: 700px), (pointer: coarse) {
+  .editor__toontoetsen { display: grid; grid-template-columns: repeat(21, 1fr); gap: 4px; padding: 4px 8px; }
+  .editor__toontoetsen button { grid-column: span 3; min-width: 0; height: 40px; padding: 0; font: inherit; font-weight: 600; color: var(--kleur-donker); background: var(--kleur-wit); border: 1px solid var(--kleur-lijn); border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+  .editor__toontoetsen button:nth-child(n+8) { grid-column: span 7; font-weight: 400; font-size: 0.85rem; }
+  .lint p.editor__invoerhint { display: none; }
 }

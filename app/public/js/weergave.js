@@ -6,6 +6,8 @@ import { kiesBladindeling } from '../../src/export/bladverdeling.mjs';
 import { dichtsteBijX } from '../../src/model/paletdoel.mjs';
 import { startNootKlembord } from './nootklembord.js';
 import { startMuisInvoer } from './muisinvoer.js';
+import { klikMarge, raaktElement } from '../../src/model/klik-doel.mjs';
+import { getekendeMaten, plekVanMaat } from '../../src/model/getekende-maten.mjs';
 
 const VASTE_PAGINABREEDTE = 2100;
 const schaalVoor = (breedte) => (breedte < 500 ? 70 : breedte <= 1200 ? 60 : 75); // op een telefoon zijn de noten anders te klein.
@@ -176,6 +178,7 @@ export function start(app) {
   let eersteTekeningGestart = false;
   let gekozen = null;
   let gekozenMaat = null;
+  let getekend = []; // per getekende maat de maatIndex in het stuk
   let gekozenTot = null;
   let gekozenMaatPartij = null;
   let verschil = []; // maten die anders zijn dan in de gekozen versie
@@ -331,6 +334,7 @@ export function start(app) {
     }
     vlak.replaceChildren(blad);
     laatstGetekend = musicxml;
+    maten().forEach((g, plek) => { g.dataset.maat = getekend[plek] ?? plek; });
     markeerGekozen(false);
     markeerVerschil();
     markeerMaat(gekozenMaat, gekozenTot);
@@ -409,30 +413,21 @@ export function start(app) {
 
   vlak.addEventListener('click', (gebeurtenis) => {
     const kandidaten = [...vlak.querySelectorAll('g.note[id^="n-"], g.rest[id^="n-"], g.mRest[id^="n-"]')]
-      .map((element) => {
-        const kader = element.getBoundingClientRect();
-        const binnen = gebeurtenis.clientX >= kader.left - 14
-          && gebeurtenis.clientX <= kader.right + 14
-          && gebeurtenis.clientY >= kader.top - 14
-          && gebeurtenis.clientY <= kader.bottom + 14;
-        const dx = gebeurtenis.clientX - (kader.left + kader.right) / 2;
-        const dy = gebeurtenis.clientY - (kader.top + kader.bottom) / 2;
-        return { id: element.id, binnen, afstand: dx * dx + dy * dy };
-      })
-      .filter((kandidaat) => kandidaat.binnen)
-      .sort((a, b) => a.afstand - b.afstand);
-    if (kandidaten.length) {
-      app.meld('klik-noot', { id: kandidaten[0].id, shiftKey: gebeurtenis.shiftKey });
+      .map((element) => ({ id: element.id, kader: element.getBoundingClientRect() }));
+    const marge = klikMarge(gebeurtenis.pointerType, matchMedia('(pointer: coarse)').matches);
+    const geraakt = raaktElement(kandidaten, gebeurtenis.clientX, gebeurtenis.clientY, marge);
+    if (geraakt) {
+      app.meld('klik-noot', { id: geraakt, shiftKey: gebeurtenis.shiftKey });
       return;
     }
 
     const x = gebeurtenis.clientX;
     const y = gebeurtenis.clientY;
     const maat = maten()
-      .map((element, index) => {
+      .map((element, plek) => {
         const kader = element.getBoundingClientRect();
         return {
-          index,
+          index: getekend[plek] ?? plek,
           binnen: x >= kader.left && x <= kader.right && y >= kader.top && y <= kader.bottom,
           oppervlakte: kader.width * kader.height,
         };
@@ -491,10 +486,9 @@ export function start(app) {
     }
     const inBalk = [...delen].sort((a, b) => a.balkAfstand - b.balkAfstand || a.afstand - b.afstand)[0];
     if (!inBalk) {
-      // Geen noot of rust met een id in deze maat: de getekende maten zijn de maten zonder de verborgen maten van een meermaatsrust.
-      const zichtbaar = (app.stand.partituur?.partijen[0]?.maten ?? []).filter((maat) => !maat.verborgen);
-      const maat = zichtbaar[maten().indexOf(maatG)];
-      return maat ? { element: maatG, plek: { partijId: null, maatIndex: maat.index, start: 0 } } : null;
+      // Geen noot of rust met een id in deze maat (een meermaatsrust): tel dan de getekende maten.
+      const plek = maten().indexOf(maatG);
+      return { element: maatG, plek: { partijId: null, maatIndex: getekend[plek] ?? plek, start: 0 } };
     }
     const plaats = leesNootId(inBalk.element.id);
     const notenbalk = modelElement(inBalk.element.id)?.notenbalk ?? 1;
@@ -563,6 +557,7 @@ export function start(app) {
 
   // De maten in volgorde; Verovio tekent elke maat als <g class="measure">, over alle partijen heen.
   const maten = () => [...vlak.querySelectorAll('g.measure')];
+  const maatTekening = (maatIndex) => maten()[plekVanMaat(getekend, maatIndex)];
 
   function markeerMaat(index, tot) {
     if (tot !== undefined && tot !== null) {
@@ -580,7 +575,7 @@ export function start(app) {
     }
     for (const rect of vlak.querySelectorAll('rect.maat-markering')) rect.remove();
     if (index === null || index === undefined) return;
-    const g = maten()[index];
+    const g = maatTekening(index);
     if (!g) return;
     // Alleen de balk (of balken) van de gekozen partij; zonder partij de hele maat.
     const balken = gekozenMaatPartij
@@ -611,7 +606,7 @@ export function start(app) {
   function markeer(index, klasse, tonen) {
     for (const g of vlak.querySelectorAll(`g.measure.${klasse}`)) g.classList.remove(klasse);
     if (index === null || index === undefined) return;
-    const g = maten()[index];
+    const g = maatTekening(index);
     if (!g) return;
     g.classList.add(klasse);
     if (tonen) g.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
@@ -619,7 +614,7 @@ export function start(app) {
 
   function markeerVerschil() {
     for (const g of vlak.querySelectorAll('g.measure.verschilt')) g.classList.remove('verschilt');
-    for (const index of verschil) maten()[index]?.classList.add('verschilt');
+    for (const index of verschil) maatTekening(index)?.classList.add('verschilt');
   }
 
   async function tekenPartituur(partituur) {
@@ -631,6 +626,10 @@ export function start(app) {
         : app.stand.verborgen ?? [];
       const groepen = lossePartij ? [partituur] : kiesBladindeling(partituur);
       let eerstePartij = 1;
+      getekend = getekendeMaten(groepen.map((groep) => {
+        const zichtbaar = groep.partijen.filter((partij) => !verberg.includes(partij.id));
+        return zichtbaar.length ? zichtbaar : groep.partijen.slice(0, 1);
+      }));
       const bronnen = [];
       for (const groep of groepen) {
         const laatstePartij = eerstePartij + groep.partijen.length - 1;
@@ -659,7 +658,7 @@ export function start(app) {
       gekozenMaat = null;
       return vlak.replaceChildren();
     }
-    gekozenMaat = null;
+    // De editor houdt de maatkeuze na een wijziging; de arcering hoort daar bij te blijven.
     await tekenPartituur(partituur);
   });
   app.op('verborgen', () => {
@@ -675,6 +674,12 @@ export function start(app) {
   app.op('kies-noot', (keuze) => {
     gekozen = keuze?.id ?? null;
     markeerGekozen(true);
+    // Een gekozen noot vervangt de maatkeuze, dus ook de arcering van de maten.
+    if (gekozen && gekozenMaat !== null) {
+      gekozenMaat = null;
+      gekozenTot = null;
+      markeerMaat(null, null);
+    }
   });
   app.op('kies-maat', (keuze) => {
     gekozenMaat = keuze?.maat ?? null;

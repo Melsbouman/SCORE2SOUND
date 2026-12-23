@@ -39,6 +39,7 @@ import {
 import { voerPaletActieUit } from '/src/model/paletactie.mjs';
 import { alterOpPlek } from '/src/model/muisinvoer.mjs';
 import { opAlle, verwijderAlle } from '/src/model/meerdere.mjs';
+import { INTERVALLEN, transponeerNoten, transponeerHelePartij } from '/src/model/transponeren.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 import {
   schrijfNoot,
@@ -96,6 +97,9 @@ export function start(app) {
   let gekozenPartijId = null;
   let gekopieerdeReeks = null;
   let statusBalk = null;
+  let transponeerOpen = false;
+  let transponeerWat = 'noten';
+  let transponeerInterval = 'halve';
   let vorigePartituur = app.stand.partituur;
   let vorigProjectId = app.stand.project?.id ?? null;
   let bezigMetGeschiedenis = false;
@@ -135,6 +139,27 @@ export function start(app) {
     vorigeInvoerToon = null;
     ingevoerdeNoten.length = 0;
     teken();
+  }
+
+  // Toontoetsen voor een aanraakscherm, waar A tot G niet getypt kan worden (zichtbaar via editor.css).
+  function maakToontoetsen() {
+    const rij = document.createElement('div');
+    rij.className = 'editor__toontoetsen';
+    rij.setAttribute('role', 'group');
+    rij.setAttribute('aria-label', 'Noot invoeren');
+    const toets = (tekst, naam, actie) => {
+      const knop = document.createElement('button');
+      knop.type = 'button';
+      knop.textContent = tekst;
+      knop.setAttribute('aria-label', naam);
+      knop.addEventListener('click', actie);
+      rij.append(knop);
+    };
+    for (const stap of ['C', 'D', 'E', 'F', 'G', 'A', 'B']) toets(stap, `Noot ${stap}`, () => voerNootIn(stap));
+    toets('Octaaf lager', 'Laatste noot een octaaf lager', () => verschuifLaatsteInvoerOctaaf(-1));
+    toets('Octaaf hoger', 'Laatste noot een octaaf hoger', () => verschuifLaatsteInvoerOctaaf(1));
+    toets('Wissen', 'Laatst ingevoerde noot wissen', verwijderLaatsteInvoer);
+    return rij;
   }
 
   function openInvoermodus() {
@@ -672,8 +697,30 @@ export function start(app) {
   function partijVanKeuze() {
     const partijen = app.stand.partituur.partijen;
     const id = invoermodus ? invoerPartijId : gekozenPartijId;
-    return partijen.find((item) => item.id === id && item.maten[gekozenMaat])
-      ?? partijen.find((item) => item.maten[gekozenMaat]);
+    const maat = maatKeuze()?.van;
+    return partijen.find((item) => item.id === id && item.maten[maat])
+      ?? partijen.find((item) => item.maten[maat]);
+  }
+
+  // De maatknoppen werken op de gekozen maten, of anders op de maat(en) van de gekozen noten.
+  function maatKeuze() {
+    if (gekozenMaat !== null) return { van: gekozenMaat, tot: gekozenTot };
+    if (invoermodus) return null;
+    const nummers = gekozenIds.map((id) => leesId(id)?.maatIndex).filter(Number.isInteger);
+    if (!nummers.length) return null;
+    const van = Math.min(...nummers);
+    const tot = Math.max(...nummers);
+    return { van, tot: tot === van ? null : tot };
+  }
+
+  // Een maatknop bij een gekozen noot kiest eerst de maat van die noot.
+  function naarMaat() {
+    if (gekozenMaat !== null) return;
+    const keuze = maatKeuze();
+    if (!keuze) return;
+    const partijId = gekozenPartijId;
+    app.meld('kies-noot', { id: null });
+    app.meld('kies-maat', { maat: keuze.van, tot: keuze.tot, partijId });
   }
 
   function onthoudGekozenMaten() {
@@ -686,6 +733,8 @@ export function start(app) {
       // Een momentopname: plakken blijft werken na knippen, wijzigen of een maat invoegen.
       bron: app.stand.partituur,
     };
+    // Het laatst gekopieerde wint: een eerder gekopieerde notenreeks vervalt.
+    app.meld('maten-gekopieerd');
     teken();
   }
 
@@ -779,6 +828,74 @@ export function start(app) {
       cursor?.classList.add('invoercursor');
       cursor?.setAttribute('aria-current', 'true');
     }
+  }
+
+  // Het paneel onder de knoppenbalk: wat er verschuift, hoe ver en welke kant op.
+  function maakTransponeerPaneel(heeftNoot) {
+    const paneel = document.createElement('div');
+    paneel.className = 'editor__transponeer';
+    paneel.setAttribute('role', 'group');
+    paneel.setAttribute('aria-label', 'Transponeren');
+
+    function keuzelijst(naam, opties, waarde, kies) {
+      const label = document.createElement('label');
+      label.textContent = naam;
+      const lijst = document.createElement('select');
+      lijst.className = 'knop';
+      for (const [optieWaarde, tekst] of opties) {
+        const optie = document.createElement('option');
+        optie.value = optieWaarde;
+        optie.textContent = tekst;
+        lijst.append(optie);
+      }
+      lijst.value = waarde;
+      lijst.addEventListener('change', () => kies(lijst.value));
+      label.append(lijst);
+      paneel.append(label);
+      return lijst;
+    }
+
+    const doelen = app.stand.partituur.partijen.map((partij) => [`partij:${partij.id}`, `Hele partij: ${partij.naam}`]);
+    if (heeftNoot) doelen.unshift(['noten', 'Gekozen noten']);
+    const eigenPartij = leesId(gekozen ?? '')?.partijId ?? gekozenPartijId;
+    const standaard = heeftNoot ? 'noten'
+      : (doelen.find(([waarde]) => waarde === `partij:${eigenPartij}`) ?? doelen[0])?.[0];
+    const doel = keuzelijst('Wat', doelen,
+      doelen.some(([waarde]) => waarde === transponeerWat) ? transponeerWat : standaard,
+      (waarde) => { transponeerWat = waarde; });
+    keuzelijst('Hoe ver', INTERVALLEN.map((item) => [item.id, item.naam]), transponeerInterval,
+      (waarde) => { transponeerInterval = waarde; });
+
+    function knop(naam, actie) {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'knop';
+      element.textContent = naam;
+      element.addEventListener('click', actie);
+      paneel.append(element);
+    }
+
+    for (const [naam, richting] of [['Omhoog', 1], ['Omlaag', -1]]) {
+      knop(naam, () => {
+        let nieuw;
+        try {
+          nieuw = doel.value === 'noten'
+            ? transponeerNoten(app.stand.partituur, idsVoorBewerking(), transponeerInterval, richting)
+            : transponeerHelePartij(app.stand.partituur, doel.value.slice('partij:'.length), transponeerInterval, richting);
+        } catch (fout) {
+          if (!(fout instanceof Error)) throw fout;
+          statusBalk.textContent = fout.message;
+          return;
+        }
+        // In een keer, zodat een keer ongedaan maken alles terugzet.
+        pas(nieuw);
+      });
+    }
+    knop('Sluiten', () => {
+      transponeerOpen = false;
+      teken();
+    });
+    return paneel;
   }
 
   function teken() {
@@ -1056,15 +1173,25 @@ export function start(app) {
 
     const isNoot = heeftNoot;
     const heeftKeuze = elementen.length > 0;
+    function transponeerKnop() {
+      const knop = maakTekstKnop('Transponeren', () => {
+        transponeerOpen = !transponeerOpen;
+        teken();
+      }, invoermodus);
+      knop.setAttribute('aria-pressed', String(transponeerOpen && !invoermodus));
+      return knop;
+    }
     groep([
       maakKnop('Halve toon hoger', PICTOGRAMMEN.hoger, () => pasAlle((partituur, id) => verschuifHalvetoon(partituur, id, 1)), !isNoot),
       maakKnop('Halve toon lager', PICTOGRAMMEN.lager, () => pasAlle((partituur, id) => verschuifHalvetoon(partituur, id, -1)), !isNoot),
+      transponeerKnop(),
     ]);
     const invoerbalk = maakInvoerbalk({ elementen, element, isNoot, heeftKeuze });
     groep([
       maakKnop('Goedkeuren', PICTOGRAMMEN.goedkeuren, () => pasAlle((partituur, id) => keurGoed(partituur, id)), !heeftKeuze),
     ]);
-    if (gekozenMaat !== null) {
+    const maatNr = maatKeuze()?.van ?? null;
+    if (maatNr !== null) {
       const knop = document.createElement('button');
       knop.type = 'button';
       knop.className = 'knop editor__knop';
@@ -1104,7 +1231,7 @@ export function start(app) {
         plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten op de gekozen maat');
         maatGroep.push(plakKnop);
       }
-      const bronMaat = partijVanKeuze()?.maten[gekozenMaat];
+      const bronMaat = partijVanKeuze()?.maten[maatNr];
       const maatsoortMenu = document.createElement('select');
       maatsoortMenu.className = 'knop editor__knop';
       maatsoortMenu.setAttribute('aria-label', 'Maatsoort vanaf de gekozen maat');
@@ -1176,7 +1303,7 @@ export function start(app) {
         }
       });
       maatGroep.push(maatsoortMenu);
-      if (aantalNietPassend(app.stand.partituur, gekozenMaat)) {
+      if (aantalNietPassend(app.stand.partituur, maatNr)) {
         const herverdeelKnop = maakTekstKnop('Noten herverdelen', () => {
           try {
             pas(herverdeelMaten(app.stand.partituur, gekozenMaat));
@@ -1203,7 +1330,7 @@ export function start(app) {
         sleutelMenu.append(optie);
       }
       const bronPartij = partijVanKeuze();
-      const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, gekozenMaat) : null;
+      const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, maatNr) : null;
       sleutelMenu.value = `${huidigeSleutel?.teken ?? 'G'}/${huidigeSleutel?.lijn ?? 2}`;
       sleutelMenu.disabled = !bronPartij;
       sleutelMenu.addEventListener('change', () => {
@@ -1277,7 +1404,11 @@ export function start(app) {
         gekozenIds = [];
         pas(nieuw);
         app.meld('kies-maat', { maat: volgendeMaat });
-      }, !app.stand.partituur.partijen.some((partij) => partij.maten.some((maat) => maat.index === gekozenMaat))));
+      }, !app.stand.partituur.partijen.some((partij) => partij.maten.some((maat) => maat.index === maatNr))));
+      // Bij een gekozen noot kiest een maatknop eerst de maat (capture: vóór de actie zelf).
+      for (const onderdeel of gekozenMaat === null ? maatGroep : []) {
+        onderdeel.addEventListener(onderdeel.tagName === 'SELECT' ? 'change' : 'click', naarMaat, true);
+      }
       groep(maatGroep);
     }
     groep([
@@ -1357,9 +1488,9 @@ export function start(app) {
         + `${invoerNotenbalk > 1 ? ', onderste balk' : ''}${invoerStem > 1 && invoerNotenbalk === 1 ? ', tweede stem' : ''}`;
       // Niet in beeld: muisinvoer.js leest hier de gekozen duur uit.
       invoerStatus.hidden = true;
-      vlak.replaceChildren(invoerbalk, balk, hint, invoerStatus);
+      vlak.replaceChildren(invoerbalk, maakToontoetsen(), balk, hint, invoerStatus);
     } else {
-      vlak.replaceChildren(invoerbalk, balk);
+      vlak.replaceChildren(invoerbalk, balk, ...(transponeerOpen ? [maakTransponeerPaneel(heeftNoot)] : []));
     }
     markeerSelectie();
   }
@@ -1410,10 +1541,16 @@ export function start(app) {
     vorigProjectId = projectId;
     if (bronGewijzigd || anderProject || projectReset || !partituur) {
       wisGeschiedenis();
+      transponeerOpen = false;
       if (bronGewijzigd || anderProject) {
         gekozen = null;
         gekozenIds = [];
         app.meld('kies-noot', { id: null });
+        // Een gekozen maat hoort bij het vorige stuk.
+        gekozenMaat = null;
+        gekozenTot = null;
+        gekozenPartijId = null;
+        app.meld('kies-maat', { maat: null });
       }
     } else if (!bezigMetGeschiedenis && vorige) {
       ongedaan.push(vorige);
@@ -1560,6 +1697,15 @@ export function start(app) {
       && gekozenMaat !== null && gekopieerdeReeks !== null) {
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
+      plakGekopieerdeReeks();
+      return;
+    }
+    // Na maten kopiëren plakt Ctrl+V ook op een gekozen rust of noot, in de maat daarvan.
+    if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'v'
+      && gekozenMaat === null && gekopieerdeReeks !== null && gekozenIds.length > 0) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      naarMaat();
       plakGekopieerdeReeks();
       return;
     }
@@ -1724,7 +1870,7 @@ import { iconSvg } from "../iconen.js";
 const KNOPPENBALK_GROEPEN = [
   ["Noot", ["noten invoeren", "heel", "half", "kwart", "achtste", "zestiende", "rust", "punt", "triool"]],
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
-  ["Toonhoogte", ["hoger", "lager"]],
+  ["Toonhoogte", ["hoger", "lager", "transponeren"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
   ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "knip maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
@@ -1737,7 +1883,7 @@ const KNOP_LABEL = {
   heel: ["Heel"], half: ["Half"], kwart: ["Kwart"], achtste: ["Achtste"], zestiende: ["Zestiende"],
   rust: ["Rust"], punt: ["Punt"], triool: ["Triool"],
   kruis: ["Kruis"], mol: ["Mol"], herstelling: ["Herstel"], dubbelkruis: ["Dubbelkruis"], dubbelmol: ["Dubbelmol"],
-  hoger: ["Omhoog", "arrow-up"], lager: ["Omlaag", "arrow-down"],
+  hoger: ["Omhoog", "arrow-up"], lager: ["Omlaag", "arrow-down"], transponeren: ["Transpon.", "music"],
   fermate: ["Fermate"], staccato: ["Staccato"], accent: ["Accent"], tenuto: ["Tenuto"], overbinding: ["Overbinding"],
   "maat klopt": ["Maat klopt", "check"],
   "maatduur herstellen": ["Maatduur", "rotate-ccw"],

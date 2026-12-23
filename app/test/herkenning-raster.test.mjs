@@ -85,6 +85,15 @@ test('raster: balken die niet over de hele breedte lopen (ingesprongen eerste ba
   controleer(vindBalken(zw, meetSchaal(zw)), verwacht);
 });
 
+test('raster: een balk met ongelijke afstanden tussen de lijnen (13, 13, 14 en 16) wordt gevonden', () => {
+  const { beeld, verwacht } = maakBlad({ balken: 2, lijnafstand: 13, koppen: false, maatstrepen: false });
+  const lijnen = [600, 613, 626, 640, 656];
+  for (const y of lijnen) for (let x = 100; x <= 1100; x += 1) for (const d of [0, 1]) beeld.pixels[(y + d) * beeld.breedte + x] = 0;
+  verwacht.balken.push({ links: 100, rechts: 1100, lijnen: lijnen.map((y) => ({ a: y + 0.5, b: 0 })) });
+  const zw = zwartWit(beeld);
+  controleer(vindBalken(zw, meetSchaal(zw)), verwacht, { marge: 2 });
+});
+
 test('raster: een balk die halverwege een strook ophoudt krijgt toch het goede eind (ook met dikke lijnen)', () => {
   for (const [rechts, lijndikte] of [[1110, 2], [1120, 2], [1130, 2], [1100, 3], [1125, 4], [1090, 6]]) {
     const { beeld, verwacht } = maakBlad({ balken: 2, rechts, lijndikte, lijnafstand: lijndikte >= 4 ? 25 : 20, koppen: false });

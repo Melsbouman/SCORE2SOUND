@@ -145,7 +145,7 @@ export function start(app) {
           partituur: partijUitnemen(partituur, partij.id),
           meldingen: [],
           project: null,
-        });
+        }, { houdGeschiedenis: true });
       } catch (fout) {
         toonStatus(`Dat lukte niet: ${fout.message}`);
       }
@@ -189,7 +189,7 @@ export function start(app) {
           partituur: samengevoegd.partituur,
           meldingen: [...app.stand.meldingen, ...samengevoegd.meldingen],
           project: null,
-        });
+        }, { houdGeschiedenis: true });
       }
       bestandInvoer.value = '';
     });

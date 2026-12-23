@@ -88,8 +88,7 @@ export function start(app) {
   weergave?.addEventListener('click', (gebeurtenis) => {
     const tempo = gebeurtenis.target.closest('g.tempo');
     if (!tempo) return;
-    const maten = [...weergave.querySelectorAll('g.measure')];
-    const maatIndex = maten.findIndex((maat) => maat.contains(tempo));
+    const maatIndex = Number(tempo.closest('g.measure')?.dataset.maat ?? -1); // niet tellen: een meermaatsrust is één getekende maat
     if (maatIndex < 0) return;
     const invoer = scherm.querySelector(`[data-maat-index="${maatIndex}"] input`);
     if (invoer) {

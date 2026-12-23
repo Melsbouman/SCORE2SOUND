@@ -16,6 +16,7 @@ export function start(app) {
   venster.setAttribute('role', 'dialog');
   venster.setAttribute('aria-modal', 'true');
   venster.setAttribute('aria-labelledby', 'sneltoetsen-titel');
+  venster.tabIndex = -1; // klikken in het venster houdt de focus erin
 
   const titel = document.createElement('h2');
   titel.id = 'sneltoetsen-titel';
@@ -108,6 +109,14 @@ export function start(app) {
     sluiten.focus();
   }
 
+  // Toetsen in het open venster mogen de muziek erachter niet wijzigen.
+  achtergrond.addEventListener('keydown', (gebeurtenis) => {
+    gebeurtenis.stopPropagation();
+    if (gebeurtenis.key === 'Escape') {
+      gebeurtenis.preventDefault();
+      sluit();
+    }
+  });
   openen.addEventListener('click', open);
   sluiten.addEventListener('click', sluit);
   achtergrond.addEventListener('click', (gebeurtenis) => {

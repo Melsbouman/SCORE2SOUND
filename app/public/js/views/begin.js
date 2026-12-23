@@ -156,6 +156,11 @@ export function start(app) {
       datum.dateTime = project.bijgewerkt;
       knop.append(titel, datum);
       knop.addEventListener('click', async () => {
+        // Het open stuk opnieuw lezen zou een nog niet bewaarde wijziging terugdraaien.
+        if (app.stand.project?.id === project.id) {
+          window.location.hash = '#bewerken';
+          return;
+        }
         try {
           const geopend = await opslag.open(project.id);
                     app.zet({

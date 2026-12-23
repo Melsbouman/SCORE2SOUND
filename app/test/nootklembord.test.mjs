@@ -42,3 +42,14 @@ test('shift-klik kiest het bereik; Ctrl+C en Ctrl+V zetten het op de gekozen noo
   assert.deepEqual(stappen, ['G', 'C', 'D', 'E']);
   assert.deepEqual(meldingen.at(-1), ['kies-noot', { id: 'n-P1-1-1' }]);
 });
+
+test('na het kopiëren van maten vervalt de notenreeks, zodat Ctrl+V de maten plakt', () => {
+  const { app, ctrl } = opstelling();
+  app.meld('kies-noot', { id: 'n-P1-0-0' });
+  ctrl('c');
+  app.meld('maten-gekopieerd');
+  app.meld('kies-noot', { id: 'n-P1-1-1' });
+  const voor = app.stand.partituur;
+  ctrl('v');
+  assert.equal(app.stand.partituur, voor);
+});

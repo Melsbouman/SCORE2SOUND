@@ -168,6 +168,17 @@ test('keten: een blad met een kleine lijnafstand wordt eerst vergroot en geeft d
   assert.equal(partituur.bron.bladen[0].breedte, pagina.breedte);
 });
 
+// Dunne lijnen vallen bij het vergroten soms net verkeerd op de pixels; de notenbalken blijven dan toch even lang.
+test('keten: een klein blad met dunne lijnen houdt na het vergroten zijn hele notenbalken', () => {
+  for (const lijnafstand of [9, 10, 11, 12]) {
+    const { beeld } = maakBlad({ balken: 5, koppen: false, maatstrepen: false, lijnafstand, lijndikte: 1 });
+    const pagina = herkenPagina(beeld);
+    assert.equal(pagina.raster.balken.length, 5, `lijnafstand ${lijnafstand}`);
+    const factor = pagina.breedte / beeld.breedte;
+    for (const b of pagina.raster.balken) assert.ok(b.rechts - b.links >= 0.95 * 1000 * factor, `lijnafstand ${lijnafstand}: ${b.links}-${b.rechts}`);
+  }
+});
+
 // Heel dunne notenbalklijnen (1 pixel bij een lijnafstand van 40, zoals een scan van 600 dpi): niet zo ver verkleinen dat de
 // lijnen wegvallen; alle balken blijven gevonden.
 test('keten: een blad met dunne lijnen en een grote lijnafstand houdt al zijn notenbalken', () => {
