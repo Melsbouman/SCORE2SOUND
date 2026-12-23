@@ -145,6 +145,10 @@ function vierBladen(blad, gevonden) {
 // zonder balken krijgt daarom een eigen zoektocht; levert die lange balken van een duidelijk andere maat, dan gaat het blad
 // daar uit elkaar. Geeft de y-waarden om op te knippen (leeg: niets te knippen).
 const MINSTE_STROOK = 0.15;
+// In een lege, korrelige strook lijkt ruis op balken met lijnen van 4 tot 6 pixels uit elkaar; echte stukken op één vel
+// verschillen hooguit een factor twee van elkaar.
+const KLEINSTE_LIJNAFSTAND = 7;
+const GROOTSTE_VERSCHIL = 2;
 
 function strookGrenzen(blad, gevonden) {
   const midden = blad.breedte / 2;
@@ -163,7 +167,8 @@ function strookGrenzen(blad, gevonden) {
     const eigen = balkenVan(uitsnede(blad, 0, blad.breedte, y0, y1));
     const lang = eigen.balken.filter((balk) => {
       const verhouding = balk.lijnafstand / gevonden.schaal.lijnafstand;
-      return balk.rechts - balk.links >= blad.breedte * 0.5 && (verhouding > 1.25 || verhouding < 0.8);
+      return balk.lijnafstand >= KLEINSTE_LIJNAFSTAND && balk.rechts - balk.links >= blad.breedte * 0.5
+        && (verhouding > 1.25 || verhouding < 0.8) && verhouding < GROOTSTE_VERSCHIL && verhouding > 1 / GROOTSTE_VERSCHIL;
     });
     if (lang.length < 2) continue;
     const eigenVakken = vakken(lang, y0);
