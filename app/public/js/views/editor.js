@@ -23,6 +23,7 @@ import {
   zetArticulatie,
   zetOverbinding,
   verschuifOctaaf,
+  dubbeleTonen,
   zetLegato,
 } from '/src/model/noten-bewerken.mjs';
 import { maakTriool, maakTriooLos } from '/src/model/triolen.mjs';
@@ -34,8 +35,9 @@ import {
   zetMaatsoort,
   zetHerhaling,
   zetSleutel,
-  zetToonsoort,
 } from '/src/model/maten-bewerken.mjs';
+import { voerPaletActieUit } from '/src/model/paletactie.mjs';
+import { alterOpPlek } from '/src/model/muisinvoer.mjs';
 import { opAlle, verwijderAlle } from '/src/model/meerdere.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 import {
@@ -190,12 +192,16 @@ export function start(app) {
     return null;
   }
 
-  function toonhoogteVoor(stap) {
+  // Zonder gekozen voorteken volgt de noot de toonsoort en wat eerder in de maat staat, zoals bij invoeren met de muis.
+  function toonhoogteVoor(stap, maatIndex = invoerMaat, start = invoerStart) {
+    const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
+    const metVoorteken = (octaaf) => ({
+      stap, alter: invoerAlter ?? alterOpPlek(partij?.maten[maatIndex], stap, octaaf, start), octaaf,
+    });
     const alter = invoerAlter ?? 0;
     if (!vorigeInvoerToon) {
-      const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
       const sleutel = geldendeSleutel(partij, invoerMaat);
-      return { stap, alter, octaaf: sleutel?.teken === 'F' ? 4 : 5 };
+      return metVoorteken(sleutel?.teken === 'F' ? 4 : 5);
     }
     const vorigeMidi = (vorigeInvoerToon.octaaf + 1) * 12
       + TOONAFSTANDEN[vorigeInvoerToon.stap] + vorigeInvoerToon.alter;
@@ -205,7 +211,7 @@ export function start(app) {
       const besteAfstand = Math.abs((beste + 1) * 12 + TOONAFSTANDEN[stap] + alter - vorigeMidi);
       return afstand < besteAfstand ? kandidaat : beste;
     });
-    return { stap, alter, octaaf };
+    return metVoorteken(octaaf);
   }
 
   function maatduur(partij, maatIndex) {
@@ -411,7 +417,7 @@ export function start(app) {
   function voerAkkoordNootIn(stap) {
     const laatste = ingevoerdeNoten.at(-1);
     if (!laatste || !laatste.toonhoogte) return;
-    const toonhoogte = toonhoogteVoor(stap);
+    const toonhoogte = toonhoogteVoor(stap, laatste.maat, laatste.start);
     invoerStap(() => {
       try {
         const nieuw = voegAkkoordNootToe(
@@ -463,19 +469,6 @@ export function start(app) {
     ));
     if (elementIndex === undefined || elementIndex < 0) return null;
     return { noot, id: `n-${invoerPartijId}-${noot.maat}-${elementIndex}` };
-  }
-
-  // Hoe vaak een akkoord dezelfde toonhoogte twee keer heeft.
-  function dubbeleTonen(partituur) {
-    let aantal = 0;
-    for (const partij of partituur.partijen) {
-      for (const maat of partij.maten) {
-        const tonen = maat.elementen.filter((item) => item.soort === 'noot' && !item.voorslag)
-          .map((item) => `${item.start} ${item.stem} ${item.notenbalk} ${item.toonhoogte.stap} ${item.toonhoogte.alter} ${item.toonhoogte.octaaf}`);
-        aantal += tonen.length - new Set(tonen).size;
-      }
-    }
-    return aantal;
   }
 
   // Weigert een wijziging die een akkoord twee gelijke noten geeft.
@@ -1154,7 +1147,12 @@ export function start(app) {
       }
       toonsoortMenu.value = String(bronMaat?.toonsoort?.kwinten ?? 0);
       toonsoortMenu.addEventListener('change', () => {
-        pas(zetToonsoort(app.stand.partituur, gekozenMaat, Number(toonsoortMenu.value)));
+        // Als bij de paletten: de noten houden hun klank en andere partijen krijgen dezelfde klinkende toonsoort.
+        pas(voerPaletActieUit(
+          app.stand.partituur,
+          { soort: 'toonsoort', waarde: { kwinten: Number(toonsoortMenu.value) } },
+          { partijId: partijVanKeuze()?.id, maatIndex: gekozenMaat },
+        ));
       });
       maatGroep.push(toonsoortMenu);
       const herhaling = bronMaat?.herhaling;
