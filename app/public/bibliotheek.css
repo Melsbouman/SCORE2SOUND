@@ -12,28 +12,30 @@
   font-family: 'Poppins', system-ui, sans-serif;
 }
 
-.bib-zoek {
+.bib-kop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: .8rem;
-  margin-bottom: 2rem;
-  padding: 1rem;
-  border-radius: 18px;
-  background: var(--bib-creme);
+  gap: .75rem;
+  margin-bottom: 1.5rem;
 }
 
-.bib-zoek input {
+#projecten .bib-zoek {
+  flex: 1 1 14rem;
+  max-width: 32rem;
   min-width: 0;
-  flex: 1 1 auto;
-  padding: .8rem 1rem;
+  padding: .7rem 1rem;
   border: 1px solid #2b6a1f66;
   border-radius: 999px;
   background: #fff;
-  color: inherit;
+  color: #0d150b;
   font: inherit;
 }
 
-.bib-zoek button,
+.bib-kop .knop {
+  text-decoration: none;
+}
+
 .bib-leeg button,
 .bib-dialoog button {
   padding: .8rem 1.35rem;
@@ -48,13 +50,12 @@
   transition: background-color .2s ease, transform .2s ease;
 }
 
-.bib-zoek button:hover,
 .bib-leeg button:hover,
 .bib-dialoog button:hover {
   background: var(--bib-donkergroen);
 }
 
-.bib-zoek :focus-visible,
+.bib-kop :focus-visible,
 .bib-rij :focus-visible,
 .bib-mappen :focus-visible,
 .bib-leeg :focus-visible,
@@ -65,81 +66,71 @@
 }
 
 .bib-rij {
-  display: flex;
-  gap: 1rem;
-  margin: 0 0 2.5rem;
-  padding: .25rem 0 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: .75rem;
+  margin: 0 0 1.75rem;
 }
 
 .bib-kaart {
   position: relative;
   display: grid;
-  flex: 0 0 min(260px, 78vw);
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: .35rem .75rem;
+  align-content: start;
+  gap: .35rem .5rem;
   min-width: 0;
-  overflow: hidden;
+  padding: .85rem 1rem;
   border: 1px solid #2b6a1f66;
-  border-radius: 18px;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 14px 32px #1c4a1412;
-  scroll-snap-align: start;
-  transition: transform .2s ease, box-shadow .2s ease;
 }
 
 .bib-kaart:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 38px #1c4a1422;
+  background: #f8fbf4;
 }
 
-.bib-kaart img,
-.bib-kaart__miniatuur {
-  display: block;
-  grid-column: 1 / -1;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-bottom: 1px solid #2b6a1f33;
-  background: var(--bib-creme);
-}
-
-.bib-kaart h3,
 .bib-kaart__titel {
-  margin: .8rem 0 0 1rem;
+  grid-column: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #0d150b;
+  text-align: left;
   overflow-wrap: anywhere;
-  font: 700 1.2rem/1.2 'Bodoni Moda', Georgia, serif;
+  font: 700 1.1rem/1.25 'Bodoni Moda', Georgia, serif;
+  cursor: pointer;
 }
 
-.bib-kaart time,
-.bib-kaart__datum {
+/* De hele kaart opent het stuk; menu en labels liggen erboven. */
+.bib-kaart__titel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+
+.bib-kaart time {
   grid-column: 1;
-  margin: 0 0 1rem 1rem;
   color: #52604f;
   font-size: .8rem;
 }
 
-.bib-kaart > button,
-.bib-kaart__menu-knop {
-  grid-column: 2;
-  grid-row: 2 / span 2;
-  align-self: center;
-  margin-right: .65rem;
-  padding: .5rem;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--bib-donkergroen);
-  font: inherit;
-  font-size: 1.25rem;
-  line-height: 1;
-  cursor: pointer;
+.bib-kaart > div {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
 }
 
-.bib-kaart > button:hover,
-.bib-kaart__menu-knop:hover {
-  background: var(--bib-lichtgroen);
+.bib-kaart > div .bib-label {
+  position: relative;
+}
+
+.bib-kaart > .bib-menu {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
 }
 
 .bib-label {
@@ -156,15 +147,15 @@
 }
 
 .bib-mappen {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 1rem;
-  margin-bottom: 2.5rem;
+  min-width: 0;
 }
 
 .bib-map {
+  display: grid;
+  align-content: center;
   min-width: 0;
-  padding: 1.25rem;
+  min-height: 4.5rem;
+  padding: .85rem 1rem;
   border: 1px solid #2b6a1f66;
   border-radius: 16px;
   background: #fff;
@@ -176,8 +167,13 @@
 }
 
 .bib-map:hover {
-  transform: translateY(-2px);
   background: #f8fbf4;
+}
+
+.bib-map--nieuw {
+  border-style: dashed;
+  color: var(--bib-groen, #2b6a1f);
+  font-weight: 600;
 }
 
 .bib-map h3,
@@ -237,19 +233,58 @@
 }
 
 .bib-menu {
+  position: relative;
+}
+
+.bib-menu[open] {
+  z-index: 6;
+}
+
+.bib-menu > summary {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  color: var(--bib-donkergroen);
+  font-size: 1.35rem;
+  line-height: 1;
+  list-style: none;
+  cursor: pointer;
+}
+
+.bib-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bib-menu > summary:hover,
+.bib-menu[open] > summary {
+  background: var(--bib-lichtgroen);
+}
+
+.bib-menu > [role="menu"] {
   position: absolute;
-  z-index: 5;
-  min-width: 11rem;
-  margin: .35rem 0 0;
-  padding: .4rem;
+  top: calc(100% + .25rem);
+  right: 0;
+  display: grid;
+  gap: .25rem;
+  width: min(15rem, 70vw);
+  padding: .5rem;
   border: 1px solid #2b6a1f66;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 16px 36px #1c4a1422;
 }
 
-.bib-menu[hidden] {
-  display: none;
+#projecten .bib-menu label {
+  display: grid;
+  gap: .25rem;
+}
+
+#projecten .bib-menu select,
+#projecten .bib-menu input[type="text"] {
+  width: 100%;
+  min-width: 0;
 }
 
 .bib-menu button,
@@ -303,25 +338,8 @@
 }
 
 @media (max-width: 480px) {
-  .bib-zoek {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .bib-rij {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    overflow-x: visible;
-    scroll-snap-type: none;
-  }
-
-  .bib-kaart {
-    width: 100%;
-    max-width: none;
-  }
-
-  .bib-mappen {
-    grid-template-columns: minmax(0, 1fr);
+  #projecten .bib-zoek {
+    flex-basis: 100%;
   }
 
   .bib-leeg > div,
@@ -332,11 +350,61 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bib-zoek button,
   .bib-leeg button,
   .bib-dialoog button,
-  .bib-kaart,
   .bib-map {
     transition: none;
+  }
+}
+
+/* De lijst met alle stukken: per regel het stuk en daarnaast zijn menu. */
+.bib-lijstkop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: .75rem;
+}
+
+.bib-lijstkop h3 {
+  margin: 0;
+}
+
+#projecten .projecten__lijst {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+}
+
+#projecten .projecten__lijst > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1rem;
+  min-width: 0;
+  padding: .6rem 1rem;
+  border-radius: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#projecten .projecten__lijst .projecten__miniatuur {
+  margin: 0;
+}
+
+#projecten .projecten__lijst .zacht {
+  margin: 0 0 0 auto;
+  font-weight: 400;
+  font-size: .8rem;
+}
+
+@media (max-width: 480px) {
+  #projecten .projecten__lijst .projecten__miniatuur {
+    display: none;
+  }
+
+  #projecten .projecten__lijst .zacht {
+    flex-basis: 100%;
   }
 }

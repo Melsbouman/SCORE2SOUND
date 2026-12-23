@@ -1,4 +1,6 @@
 import { controleerMaatduur } from '/src/controle/maatduur.mjs';
+import { verwijderMetOrigineel } from '/src/project/originelen.mjs';
+import { originelen } from '../originelen.js';
 import { opslag } from '../projectopslag.js';
 import { startProjectGeheugen } from '../projectgeheugen.js';
 
@@ -87,24 +89,28 @@ export function start(app) {
         month: 'short'
       });
       link.append(datum);
-      link.addEventListener('click', async (gebeurtenis) => {
+      link.addEventListener('click', (gebeurtenis) => {
         gebeurtenis.preventDefault();
-        try {
-          const geopend = await opslag.open(project.id);
-          laatstBewaardePartituur = JSON.stringify(geopend.partituur);
-          app.zet({
-            partituur: geopend.partituur,
-            meldingen: controleerMaatduur(geopend.partituur),
-            project: { id: geopend.id, naam: geopend.naam },
-            versies: geopend.versies ?? []
-          });
-          window.location.hash = 'weergave';
-        } catch (fout) {
-          status = fout.message || nietBereikbaar;
-          teken();
-        }
+        openStuk(project.id);
       });
       recenteProjecten.append(link);
+    }
+  }
+
+  async function openStuk(id) {
+    try {
+      const geopend = await opslag.open(id);
+      laatstBewaardePartituur = JSON.stringify(geopend.partituur);
+      app.zet({
+        partituur: geopend.partituur,
+        meldingen: controleerMaatduur(geopend.partituur),
+        project: { id: geopend.id, naam: geopend.naam },
+        versies: geopend.versies ?? []
+      });
+      window.location.hash = 'weergave';
+    } catch (fout) {
+      status = fout.message || nietBereikbaar;
+      teken();
     }
   }
 
@@ -187,7 +193,8 @@ export function start(app) {
     const hernoemen = document.createElement('button');
     const verwijderen = document.createElement('button');
     menu.className = 'bib-menu';
-    samenvatting.textContent = 'Menu';
+    samenvatting.textContent = '⋯';
+    samenvatting.setAttribute('aria-label', `Menu voor ${project.naam}`);
     inhoud.setAttribute('role', 'menu');
     mapLabel.textContent = 'Verplaats naar map';
     for (const [waarde, tekst] of [
@@ -282,7 +289,7 @@ export function start(app) {
       verwijderTimers.delete(project.id);
       verwijderBevestigingen.delete(project.id);
       try {
-        await opslag.verwijder(project.id);
+        await verwijderMetOrigineel(opslag, originelen, project.id);
         projecten = projecten.filter(item => item.id !== project.id);
         status = `Verwijderd: ${project.naam}`;
         if (app.stand.project?.id === project.id) app.zet({ project: null });
@@ -323,6 +330,7 @@ export function start(app) {
     nieuwLink.href = '#nieuw';
     nieuwLink.className = 'knop knop--hoofd';
     nieuwLink.textContent = 'Nieuw stuk';
+    bibliotheekKop.className = 'bib-kop';
     bibliotheekKop.append(zoeken, nieuwLink);
     vlak.append(bibliotheekKop);
 
@@ -348,11 +356,14 @@ export function start(app) {
         recenteRij.className = 'bib-rij';
         for (const project of recent) {
           const kaart = document.createElement('article');
-          const titel = document.createElement('strong');
+          const titel = document.createElement('button');
           const datum = document.createElement('time');
           const labels = document.createElement('div');
           kaart.className = 'bib-kaart';
+          titel.type = 'button';
+          titel.className = 'bib-kaart__titel';
           titel.textContent = project.naam;
+          titel.addEventListener('click', () => openStuk(project.id));
           datum.dateTime = project.bijgewerkt;
           datum.textContent = new Date(project.bijgewerkt).toLocaleDateString('nl-NL', {
             day: 'numeric',
@@ -401,7 +412,7 @@ export function start(app) {
       }
       const nieuweMap = document.createElement('button');
       nieuweMap.type = 'button';
-      nieuweMap.className = 'bib-map';
+      nieuweMap.className = 'bib-map bib-map--nieuw';
       nieuweMap.textContent = 'Nieuwe map';
       nieuweMap.addEventListener('click', () => vraagMapNaam(naam => {
         legeMappen.add(naam);
@@ -521,6 +532,14 @@ export function start(app) {
         leeg.append(legeKop, uitleg, acties);
         vlak.append(leeg);
       } else {
+        const lijstKop = document.createElement('div');
+        lijstKop.className = 'bib-lijstkop';
+        if (!actieveMap) {
+          const alleKop = document.createElement('h3');
+          alleKop.textContent = 'Alle stukken';
+          lijstKop.append(alleKop);
+        }
+        vlak.append(lijstKop);
         if (projecten.length > 3) {
           const sorteer = document.createElement('select');
           sorteer.setAttribute('aria-label', 'Sorteren');
@@ -543,7 +562,7 @@ export function start(app) {
             }
             teken();
           });
-          vlak.append(sorteer);
+          lijstKop.append(sorteer);
         }
 
         const lijst = document.createElement('div');
