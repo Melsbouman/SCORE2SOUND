@@ -120,6 +120,12 @@ export function start(app) {
     }
 
     const ids = onzekereElementen(partituur);
+    const concept = isConcept(partituur);
+    // Niets te controleren en niets te melden: dan hoort er ook geen rij met knoppen.
+    if (ids.length === 0 && laatsteMelding === null) {
+      vlak.replaceChildren(...(concept ? [conceptBalk(partituur)] : []));
+      return;
+    }
     const status = document.createElement('p');
     status.className = 'onzeker__status';
     status.setAttribute('role', 'status');
@@ -149,8 +155,7 @@ export function start(app) {
       app.zet({ partituur: nieuw, meldingen: vernieuwMeldingen(app.stand.meldingen, nieuw) });
       app.meld('kies-noot', { id: null });
       laatsteMelding = `Herkenning hersteld: ${nieuw.partijen[0].maten.length} maten.`;
-      const status = vlak.querySelector('p.onzeker__status');
-      if (status) status.textContent = laatsteMelding;
+      teken();
     });
     herstelKnop.setAttribute('aria-label', 'Herstel bekende leesfouten van de herkenning in dit stuk');
     knoppen.append(
@@ -164,7 +169,6 @@ export function start(app) {
         ids.length === 0,
       ),
     );
-    const concept = isConcept(partituur);
     if (concept && ingeklapt) {
       vlak.replaceChildren(conceptBalk(partituur));
       return;

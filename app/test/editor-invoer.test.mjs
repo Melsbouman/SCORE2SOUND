@@ -268,3 +268,69 @@ test('n begint bij de gekozen noot als er geen maat gekozen is', async () => {
   tik('n', '4', 'e');
   assert.deepEqual(noten().map((noot) => noot.toonhoogte.stap), ['C', 'E']);
 });
+
+async function tweePartijen() {
+  const start = await opstelling();
+  const tweede = maakPartituur([[noot(0, 'G', { duur: 1920 })], heleRust()]).partijen[0];
+  start.app.stand.partituur.partijen.push({ ...tweede, id: 'p2', naam: 'Trombone' });
+  const stappen = (partij, maat) => start.app.stand.partituur.partijen[partij].maten[maat].elementen
+    .map((element) => element.toonhoogte?.stap ?? 'rust');
+  return { ...start, stappen };
+}
+
+test('kopiëren en plakken gebruikt de partij waarin de maat gekozen is', async () => {
+  const { app, ctrl, stappen, tekst } = await tweePartijen();
+  app.meld('kies-maat', { maat: 0, partijId: 'p2' });
+  assert.match(tekst(), /Maat 1 gekozen in Trombone/);
+  ctrl('c');
+  app.meld('kies-maat', { maat: 1, partijId: 'p2' });
+  ctrl('v');
+  assert.deepEqual([stappen(0, 1), stappen(1, 1)], [['rust'], ['G']]);
+});
+
+test('een maat uit de ene partij plak je op de maat in de andere partij', async () => {
+  const { app, ctrl, klik, stappen } = await tweePartijen();
+  app.meld('kies-maat', { maat: 0, partijId: 'p2' });
+  ctrl('c');
+  app.meld('kies-maat', { maat: 1, partijId: 'p1' });
+  klik('Plak de gekopieerde maten op de gekozen maat');
+  assert.deepEqual([stappen(0, 1), stappen(1, 1)], [['G'], ['rust']]);
+});
+
+test('de sleutel geldt voor de partij waarin de maat gekozen is', async () => {
+  const { app, knop } = await tweePartijen();
+  app.meld('kies-maat', { maat: 1, partijId: 'p2' });
+  const menu = knop('Sleutel vanaf de gekozen maat');
+  menu.value = 'F/4';
+  menu.luisteraars.change();
+  const [eerste, tweede] = app.stand.partituur.partijen.map((partij) => JSON.stringify(partij));
+  assert.equal(eerste.includes('"teken":"F"'), false);
+  assert.equal(tweede.includes('"teken":"F"'), true);
+});
+
+test('een letter volgt de voortekening en een voorteken eerder in de maat', async () => {
+  const { app, tik, noten } = await opstelling();
+  for (const maat of app.stand.partituur.partijen[0].maten) maat.toonsoort = { kwinten: 2, modus: 'majeur' };
+  tik('n', '4', 'f', 'g', 'c');
+  assert.deepEqual([...noten(), ...noten(1)].map((noot) => noot.toonhoogte.alter), [1, 0, 1]);
+});
+
+test('een gekozen herstellingsteken gaat voor de voortekening en blijft in de maat gelden', async () => {
+  const { app, tik, noten } = await opstelling();
+  for (const maat of app.stand.partituur.partijen[0].maten) maat.toonsoort = { kwinten: 2, modus: 'majeur' };
+  tik('n', '4');
+  tik('f');
+  noten()[0].toonhoogte.alter = 0;
+  tik('f');
+  assert.deepEqual(noten().map((noot) => noot.toonhoogte.alter), [0, 0]);
+});
+
+test('het toonsoortmenu geeft een transponerende partij dezelfde klinkende toonsoort', async () => {
+  const { app, knop } = await tweePartijen();
+  app.stand.partituur.partijen[0].instrument = { transpositie: { diatonisch: -1, chromatisch: -2 } };
+  app.meld('kies-maat', { maat: 0, partijId: 'p2' });
+  const menu = knop('Toonsoort vanaf de gekozen maat');
+  menu.value = '0';
+  menu.luisteraars.change();
+  assert.deepEqual(app.stand.partituur.partijen.map((partij) => partij.maten[0].toonsoort.kwinten), [2, 0]);
+});

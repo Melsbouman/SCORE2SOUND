@@ -61,6 +61,8 @@ export function startNootKlembord(app, { pagina = document, adres = window.locat
     if (adres.hash !== '#bewerken' || !app.stand.partituur || !ids.length) return;
     if (gebeurtenis.target?.closest?.('input, select, textarea, [contenteditable="true"]')) return;
     if (toets === 'v' && !klembord) return;
+    // In de invoerstand plakt de editor zelf maten; daar is de gekozen noot geen doel.
+    if (pagina.querySelector?.('.editor__invoerstatus')?.textContent.startsWith('Duur:')) return;
     try {
       if (toets === 'c') {
         const kopie = kopieerNoten(app.stand.partituur, ids);

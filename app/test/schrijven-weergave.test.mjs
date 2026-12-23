@@ -30,5 +30,7 @@ test('een weergave leest terug als dezelfde muziek', async () => {
   const exportbestand = leesMusicXML(naarMusicXML(p));
   weergave.partijen[0].afkorting = '';
   exportbestand.partijen[0].afkorting = '';
+  // De weergave zet zelf waardestrepen waar het bestand er geen heeft; die horen niet bij de muziek.
+  for (const stuk of [weergave, exportbestand]) for (const maat of stuk.partijen.flatMap((partij) => partij.maten)) maat.elementen.forEach((element) => delete element.balk);
   assert.deepEqual(weergave, exportbestand);
 });
