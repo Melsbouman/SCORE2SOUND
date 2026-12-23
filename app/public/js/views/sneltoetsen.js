@@ -81,7 +81,6 @@ export function start(app) {
     ['Ctrl + + / Ctrl + − / Ctrl + 0', 'Zoom het muziekstuk in, uit of terug naar 80 procent.'],
     ['Escape', 'Hef de gekozen noten of maat op.'],
     ['Alt + 1 tot 6', 'Kies een tabblad van het lint.'],
-    ['Delete', 'Maak van de gekozen noot of noten een rust.'],
   ]) {
     const item = document.createElement('li');
     const kbd = document.createElement('kbd');
