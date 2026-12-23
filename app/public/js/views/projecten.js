@@ -94,6 +94,11 @@ export function start(app) {
   }
 
   async function openStuk(id) {
+    // Het open stuk opnieuw lezen zou een nog niet bewaarde wijziging terugdraaien.
+    if (app.stand.project?.id === id) {
+      window.location.hash = 'weergave';
+      return;
+    }
     try {
       const geopend = await opslag.open(id);
       app.zet({
@@ -109,7 +114,12 @@ export function start(app) {
     }
   }
 
-  async function bewaar(naam) {
+  async function bewaar(naam, stuk) {
+    // Een stuk dat je net verliet: alleen wegschrijven, tenzij het verwijderd is.
+    if (stuk && app.stand.project?.id !== stuk.id) {
+      if (!(await opslag.lijst()).some(project => project.id === stuk.id)) return null;
+      return opslag.bewaar(stuk);
+    }
     const partituur = app.stand.partituur;
     const vorigId = app.stand.project?.id;
     const project = await opslag.bewaar({
@@ -580,6 +590,11 @@ export function start(app) {
           })}`;
           knop.append(bijgewerkt);
           knop.addEventListener('click', async () => {
+            // Het open stuk opnieuw lezen zou een nog niet bewaarde wijziging terugdraaien.
+            if (app.stand.project?.id === project.id) {
+              window.location.hash = 'weergave';
+              return;
+            }
             try {
               const geopend = await opslag.open(project.id);
               app.zet({
@@ -616,8 +631,12 @@ export function start(app) {
   startProjectGeheugen(app, { opslag, kast: window.localStorage, adres: window.location });
   startAutobewaren(app, {
     pagina: globalThis.document,
-    bewaar: async (naam) => {
-      await bewaar(naam);
+    bewaar: async (naam, stuk) => {
+      await bewaar(naam, stuk);
+      if (stuk) {
+        await laadProjecten();
+        return;
+      }
       status = `Automatisch bewaard om ${new Date().toLocaleTimeString('nl-NL', {
         hour: '2-digit',
         minute: '2-digit'
