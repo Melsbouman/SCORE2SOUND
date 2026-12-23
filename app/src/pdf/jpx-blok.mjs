@@ -99,7 +99,11 @@ export function decodeerBlok(data, breedte, hoogte, soort, vlakken, rondes) {
           let y = y0;
           const p0 = (y0 + 1) * stap + x + 1;
           // Vier lege monsters zonder betekende buren worden samen in één keer gecodeerd.
-          if (y0 + 3 < hoogte && [0, 1, 2, 3].every((k) => !(vlag[p0 + k * stap] & (BETEKEND | BEZOCHT)) && !buren[p0 + k * stap])) {
+          const p1 = p0 + stap;
+          const p2 = p1 + stap;
+          const p3 = p2 + stap;
+          if (y0 + 3 < hoogte && !((vlag[p0] | vlag[p1] | vlag[p2] | vlag[p3]) & (BETEKEND | BEZOCHT))
+            && !(buren[p0] | buren[p1] | buren[p2] | buren[p3])) {
             if (!mq(contexten, RIJ)) continue;
             const eerste = (mq(contexten, GELIJK) << 1) | mq(contexten, GELIJK);
             y = y0 + eerste;
