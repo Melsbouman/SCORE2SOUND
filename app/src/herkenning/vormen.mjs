@@ -8,41 +8,74 @@
 // - vindVormen zoekt de losse vormen (8 buren) met hun kader, zonder recursie.
 // Alleen Uint8Array/Int32Array en gewone JavaScript: het draait ook in de browser.
 
-// De zwarte strook in kolom x die het dichtst bij hoogte yc ligt (binnen `ruimte`), of null. Een punt vlak naast de lijn is een
-// andere strook dan de lijn zelf: we kiezen dus niet zomaar de bovenste.
-function strookBij({ breedte, hoogte, pixels }, x, yc, ruimte) {
-  const zwart = (y) => y >= 0 && y < hoogte && pixels[y * breedte + x] === 1;
+// De zwarte strook in kolom x die het dichtst bij hoogte yc ligt (binnen `ruimte`), als boven * STROOK + onder, of -1. Een punt
+// vlak naast de lijn is een andere strook dan de lijn zelf: we kiezen dus niet zomaar de bovenste. (Eén getal in plaats van
+// een object: dit gebeurt honderdduizenden keren per bladzijde.)
+const STROOK = 0x100000;
+function strookBij(pixels, breedte, hoogte, x, yc, ruimte) {
   const y0 = Math.round(yc);
   for (let d = 0; d <= ruimte; d += 1) {
-    const y = zwart(y0 - d) ? y0 - d : zwart(y0 + d) ? y0 + d : null;
-    if (y === null) continue;
+    let y = y0 - d;
+    if (!(y >= 0 && y < hoogte && pixels[y * breedte + x] === 1)) {
+      y = y0 + d;
+      if (!(y >= 0 && y < hoogte && pixels[y * breedte + x] === 1)) continue;
+    }
     let boven = y;
-    while (zwart(boven - 1)) boven -= 1;
+    while (boven > 0 && pixels[(boven - 1) * breedte + x] === 1) boven -= 1;
     let onder = y;
-    while (zwart(onder + 1)) onder += 1;
-    return { boven, onder };
+    while (onder < hoogte - 1 && pixels[(onder + 1) * breedte + x] === 1) onder += 1;
+    return boven * STROOK + onder;
   }
-  return null;
+  return -1;
+}
+
+// De plek van de eerste waarde in de gesorteerde rij (lengte k) die niet kleiner is dan `waarde`.
+function plekIn(rij, k, waarde) {
+  let laag = 0;
+  let hoog = k;
+  while (laag < hoog) {
+    const midden = (laag + hoog) >> 1;
+    if (rij[midden] < waarde) laag = midden + 1; else hoog = midden;
+  }
+  return laag;
 }
 
 // Het midden van de lijn per kolom. Een notenbalklijn op een scan golft een paar pixels rond de rechte lijn uit raster.mjs: we
 // nemen de mediaan van de afwijking van de dunne stroken in de buurt (ongeveer twee lijnafstanden naar elke kant).
-function volgLijn(zw, lijn, van, tot, schaal, ruimte, maxDikte) {
+function volgLijn({ pixels, breedte, hoogte }, lijn, van, tot, schaal, ruimte, maxDikte) {
   const n = tot - van + 1;
   const afwijking = new Float32Array(n).fill(NaN);
   const recht = (x) => lijn.a + lijn.b * x;
   for (let x = van; x <= tot; x += 1) {
-    const strook = strookBij(zw, x, recht(x), ruimte);
-    if (strook && strook.onder - strook.boven + 1 <= maxDikte) afwijking[x - van] = (strook.boven + strook.onder) / 2 - recht(x);
+    const strook = strookBij(pixels, breedte, hoogte, x, recht(x), ruimte);
+    if (strook < 0) continue;
+    const onder = strook % STROOK;
+    const boven = (strook - onder) / STROOK;
+    if (onder - boven + 1 <= maxDikte) afwijking[x - van] = (boven + onder) / 2 - recht(x);
   }
   const straal = Math.round(schaal.lijnafstand * 2);
   const stap = Math.max(1, Math.round(schaal.lijnafstand / 4));
   const uit = new Float32Array(n);
+  // De waarden in de buurt blijven gesorteerd terwijl het venster opschuift (opnieuw sorteren per stap is veel trager).
+  const buurt = new Float32Array(2 * straal + 1);
+  let k = 0;
+  let begin = 0; // de eerste kolom in het venster
+  let eind = 0; // de eerste kolom erachter
   for (let i = 0; i < n; i += stap) {
-    const buurt = [];
-    for (let j = Math.max(0, i - straal); j <= Math.min(n - 1, i + straal); j += 1) if (!Number.isNaN(afwijking[j])) buurt.push(afwijking[j]);
-    buurt.sort((p, q) => p - q);
-    const d = buurt.length >= straal / 2 ? buurt[buurt.length >> 1] : 0;
+    for (; begin < i - straal; begin += 1) {
+      if (begin >= eind || Number.isNaN(afwijking[begin])) continue;
+      const plek = plekIn(buurt, k, afwijking[begin]);
+      buurt.copyWithin(plek, plek + 1, k);
+      k -= 1;
+    }
+    for (eind = Math.max(eind, begin); eind <= Math.min(n - 1, i + straal); eind += 1) {
+      if (Number.isNaN(afwijking[eind])) continue;
+      const plek = plekIn(buurt, k, afwijking[eind]);
+      buurt.copyWithin(plek + 1, plek, k);
+      buurt[plek] = afwijking[eind];
+      k += 1;
+    }
+    const d = k >= straal / 2 ? buurt[k >> 1] : 0;
     for (let j = i; j < Math.min(n, i + stap); j += 1) uit[j] = recht(van + j) + d;
   }
   return uit;
@@ -61,10 +94,12 @@ export function verwijderLijnen(zw, raster, schaal) {
       const tot = Math.min(breedte - 1, Math.max(lijn.rechts, balk.rechts ?? lijn.rechts) + 2);
       const midden = volgLijn(zw, lijn, van, tot, schaal, ruimte, maxDikte);
       for (let x = van; x <= tot; x += 1) {
-        const yc = midden[x - van];
-        const strook = strookBij(zw, x, yc, ruimte);
-        if (!strook || strook.onder - strook.boven + 1 > maxDikte) continue;
-        for (let y = strook.boven; y <= strook.onder; y += 1) pixels[y * breedte + x] = 0;
+        const strook = strookBij(zw.pixels, breedte, hoogte, x, midden[x - van], ruimte);
+        if (strook < 0) continue;
+        const onder = strook % STROOK;
+        const boven = (strook - onder) / STROOK;
+        if (onder - boven + 1 > maxDikte) continue;
+        for (let y = boven; y <= onder; y += 1) pixels[y * breedte + x] = 0;
       }
     }
   }
