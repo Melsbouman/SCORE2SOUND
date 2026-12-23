@@ -27,6 +27,8 @@ export function startNootKlembord(app, { pagina = document, adres = window.locat
     bereik = null;
   });
 
+  app.op('maten-gekopieerd', () => { klembord = null; });
+
   function toonFout(tekst) {
     const balk = pagina.createElement('p');
     balk.className = 'nootklembord__fout';
