@@ -23,6 +23,7 @@ import {
   zetArticulatie,
   zetOverbinding,
   verschuifOctaaf,
+  dubbeleTonen,
   zetLegato,
 } from '/src/model/noten-bewerken.mjs';
 import { maakTriool, maakTriooLos } from '/src/model/triolen.mjs';
@@ -34,8 +35,9 @@ import {
   zetMaatsoort,
   zetHerhaling,
   zetSleutel,
-  zetToonsoort,
 } from '/src/model/maten-bewerken.mjs';
+import { voerPaletActieUit } from '/src/model/paletactie.mjs';
+import { alterOpPlek } from '/src/model/muisinvoer.mjs';
 import { opAlle, verwijderAlle } from '/src/model/meerdere.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 import {
@@ -50,6 +52,7 @@ const DUUR_TOETSEN = { 1: 'zestiende', 2: 'achtste', 3: 'kwart', 4: 'half', 5: '
 const INVOER_DUUR = { 1: 120, 2: 240, 3: 480, 4: 960, 5: 1920 };
 const ALTER_TOETSEN = { '+': 1, '#': 1, '-': -1, '=': 0 };
 const ALTER_NAAM = { '-2': 'dubbelmol', '-1': 'mol', 0: 'herstellingsteken', 1: 'kruis', 2: 'dubbelkruis' };
+const NOOTWAARDE = { 30: '64e noot', 60: '32e noot', 120: 'zestiende noot', 240: 'achtste noot', 480: 'kwartnoot', 960: 'halve noot', 1920: 'hele noot' };
 const DUBBEL_IN_AKKOORD = 'Deze toonhoogte staat al in het akkoord.';
 const PUNT_IN_TRIOOL = 'Een gepunteerde noot past niet in een triool.';
 const PUNT_SVG = '<svg class="editor__notenicoon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6"><ellipse cx="8" cy="17" rx="4" ry="2.8"/><path d="M12 17V4" fill="none"/><circle cx="18" cy="17" r="2.2" stroke="none"/></svg>';
@@ -89,6 +92,8 @@ export function start(app) {
   let gekozenIds = [];
   let gekozenMaat = null;
   let gekozenTot = null;
+  // De partij waarin de gekozen maat is aangeklikt: daaruit kopieer je en daarin plak je.
+  let gekozenPartijId = null;
   let gekopieerdeReeks = null;
   let statusBalk = null;
   let vorigePartituur = app.stand.partituur;
@@ -99,6 +104,8 @@ export function start(app) {
   let invoerPartijId = null;
   let invoerMaat = null;
   let invoerStart = 0;
+  let invoerStem = 1;
+  let invoerNotenbalk = 1;
   let invoerDuur = 480;
   let invoerGepunteerd = false;
   // null: geen voorteken gekozen; 0 is een herstellingsteken.
@@ -154,12 +161,16 @@ export function start(app) {
     invoermodus = true;
     invoerPartijId = partij.id;
     invoerMaat = gekozenMaat;
-    invoerStart = element?.stem === 1 ? element.start : 0;
+    invoerStart = element?.start ?? 0;
+    invoerStem = element?.stem ?? 1;
+    invoerNotenbalk = element?.notenbalk ?? 1;
     invoerDuur = 480;
     invoerGepunteerd = false;
     invoerAlter = null;
     vorigeInvoerToon = null;
     ingevoerdeNoten.length = 0;
+    // De noot waar je begon blijft niet oplichten terwijl de cursor verder loopt.
+    if (element) app.meld('kies-noot', { id: null });
     teken();
   }
 
@@ -172,6 +183,8 @@ export function start(app) {
     invoerPartijId = partijId;
     invoerMaat = maat;
     invoerStart = 0;
+    invoerStem = 1;
+    invoerNotenbalk = 1;
     invoerDuur = 480;
     invoerGepunteerd = false;
     invoerAlter = null;
@@ -180,20 +193,24 @@ export function start(app) {
     teken();
   }
 
-  function geldendeSleutel(partij, maatIndex) {
+  function geldendeSleutel(partij, maatIndex, notenbalk = 1) {
     for (let index = maatIndex; index >= 0; index -= 1) {
-      const sleutel = partij.maten[index]?.sleutels?.find((item) => (item.notenbalk ?? 1) === 1);
+      const sleutel = partij.maten[index]?.sleutels?.find((item) => (item.notenbalk ?? 1) === notenbalk);
       if (sleutel) return sleutel;
     }
     return null;
   }
 
-  function toonhoogteVoor(stap) {
+  // Zonder gekozen voorteken volgt de noot de toonsoort en wat eerder in de maat staat, zoals bij invoeren met de muis.
+  function toonhoogteVoor(stap, maatIndex = invoerMaat, start = invoerStart) {
+    const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
+    const metVoorteken = (octaaf) => ({
+      stap, alter: invoerAlter ?? alterOpPlek(partij?.maten[maatIndex], stap, octaaf, start, invoerNotenbalk), octaaf,
+    });
     const alter = invoerAlter ?? 0;
     if (!vorigeInvoerToon) {
-      const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
-      const sleutel = geldendeSleutel(partij, invoerMaat);
-      return { stap, alter, octaaf: sleutel?.teken === 'F' ? 4 : 5 };
+      const sleutel = geldendeSleutel(partij, invoerMaat, invoerNotenbalk);
+      return metVoorteken(sleutel?.teken === 'F' ? 4 : 5);
     }
     const vorigeMidi = (vorigeInvoerToon.octaaf + 1) * 12
       + TOONAFSTANDEN[vorigeInvoerToon.stap] + vorigeInvoerToon.alter;
@@ -203,7 +220,7 @@ export function start(app) {
       const besteAfstand = Math.abs((beste + 1) * 12 + TOONAFSTANDEN[stap] + alter - vorigeMidi);
       return afstand < besteAfstand ? kandidaat : beste;
     });
-    return { stap, alter, octaaf };
+    return metVoorteken(octaaf);
   }
 
   function maatduur(partij, maatIndex) {
@@ -211,10 +228,38 @@ export function start(app) {
     return maat.maatsoort.teller * 1920 / maat.maatsoort.noemer;
   }
 
+  function inInvoerStem(element) {
+    return (element.stem ?? 1) === invoerStem && (element.notenbalk ?? 1) === invoerNotenbalk;
+  }
+
+  // De cursor neemt stem en balk over van het element waar hij op komt.
+  function volgStem(element) {
+    const notenbalk = element.notenbalk ?? 1;
+    if (notenbalk !== invoerNotenbalk) vorigeInvoerToon = null;
+    invoerStem = element.stem ?? 1;
+    invoerNotenbalk = notenbalk;
+  }
+
+  function zetCursorOp(plaats, element) {
+    invoerPartijId = plaats.partijId;
+    invoerMaat = plaats.maatIndex;
+    invoerStart = element.start;
+    volgStem(element);
+    gekozenMaat = invoerMaat;
+  }
+
+  // Waar de cursor langs loopt: de tellen van zijn stem; heeft een maat die niet, dan die van de eerste stem.
   function invoerElementen(partij) {
-    return partij.maten.flatMap((maat, maatIndex) => maat.elementen
-      .map((element, elementIndex) => ({ element, maatIndex, elementIndex }))
-      .filter(({ element }) => element.soort === 'noot' || element.soort === 'rust'));
+    return partij.maten.flatMap((maat, maatIndex) => {
+      const tellen = maat.elementen
+        .map((element, elementIndex) => ({ element, maatIndex, elementIndex }))
+        .filter(({ element }) => (element.soort === 'noot' || element.soort === 'rust')
+          && !element.voorslag && !element.akkoord);
+      const eigen = tellen.filter(({ element }) => inInvoerStem(element));
+      return eigen.length ? eigen : tellen.filter(({ element }) => (
+        (element.stem ?? 1) === 1 && (element.notenbalk ?? 1) === 1
+      ));
+    });
   }
 
   function invoercursorId(gebruikLaatste = false) {
@@ -253,6 +298,7 @@ export function start(app) {
     if (doel) {
       invoerMaat = doel.maatIndex;
       invoerStart = doel.element.start;
+      volgStem(doel.element);
     } else if (richting > 0) {
       invoerMaat = partij.maten.length - 1;
       invoerStart = maatduur(partij, invoerMaat);
@@ -269,6 +315,8 @@ export function start(app) {
     if (!partij?.maten[invoerMaat]) return;
     const stondAanEinde = invoerStart === maatduur(huidigePartij, invoerMaat);
     invoerPartijId = partij.id;
+    invoerStem = 1;
+    invoerNotenbalk = 1;
     const elementen = invoerElementen(partij).filter(({ maatIndex }) => maatIndex === invoerMaat);
     const doel = elementen.find(({ element }) => element.start >= invoerStart) ?? elementen.at(-1);
     invoerStart = stondAanEinde
@@ -288,6 +336,17 @@ export function start(app) {
     invoerStart = 0;
     ingevoerdeNoten.length = 0;
     app.meld('kies-noot', { id });
+  }
+
+  // De tel telt in de noemer van de maatsoort: in 6/8 zijn dat achtsten.
+  function telInMaat(maat, start) {
+    const tel = 1 + start / (1920 / (maat?.maatsoort?.noemer ?? 4));
+    return String(Math.round(tel * 100) / 100).replace('.', ',');
+  }
+
+  function nootwaardeNaam() {
+    const basis = NOOTWAARDE[invoerDuur / (invoerGepunteerd ? 1.5 : 1)] ?? 'noot';
+    return invoerGepunteerd ? `${basis} met punt` : basis;
   }
 
   function schuifInvoercursorVooruit(stapDuur) {
@@ -311,6 +370,8 @@ export function start(app) {
       partijId: invoerPartijId,
       maat: invoerMaat,
       start: invoerStart,
+      stem: invoerStem,
+      notenbalk: invoerNotenbalk,
       toon: vorigeInvoerToon,
       noten: ingevoerdeNoten.map((item) => ({ ...item })),
     };
@@ -330,6 +391,8 @@ export function start(app) {
       invoerPartijId = stand.partijId;
       invoerMaat = stand.maat;
       invoerStart = stand.start;
+      invoerStem = stand.stem;
+      invoerNotenbalk = stand.notenbalk;
       vorigeInvoerToon = stand.toon;
       ingevoerdeNoten.push(...stand.noten.map((item) => ({ ...item })));
     } else {
@@ -359,22 +422,23 @@ export function start(app) {
     herstelInvoerStand();
   }
 
-  // Wat op de tel van de cursor in stem 1 staat.
+  // Wat op de tel van de cursor in zijn stem staat.
   function geschrevenElement(partituur, maatIndex, start) {
     const maat = partituur.partijen.find((item) => item.id === invoerPartijId).maten[maatIndex];
     const elementIndex = maat.elementen.findIndex((item) => (
       (item.soort === 'noot' || item.soort === 'rust') && !item.voorslag
-      && item.start === start && item.stem === 1 && item.notenbalk === 1
+      && item.start === start && inInvoerStem(item)
     ));
     return { element: maat.elementen[elementIndex], elementIndex };
   }
 
   function voerNootIn(stap, rust = false) {
     const toonhoogte = toonhoogteVoor(stap);
+    const plek = { stem: invoerStem, notenbalk: invoerNotenbalk };
     invoerStap(() => {
       try {
         let nieuw = (rust ? schrijfNoot : schrijfNootMetOverbinding)(
-          app.stand.partituur, invoerPartijId, invoerMaat, invoerStart, invoerDuur, toonhoogte,
+          app.stand.partituur, invoerPartijId, invoerMaat, invoerStart, invoerDuur, toonhoogte, plek,
         );
         if (rust) {
           const { elementIndex } = geschrevenElement(nieuw, invoerMaat, invoerStart);
@@ -385,7 +449,7 @@ export function start(app) {
         // In een triool klinkt de noot korter dan de gekozen waarde.
         const { element: geschreven } = geschrevenElement(nieuw, invoerMaat, invoerStart);
         const stapDuur = geschreven?.tuplet ? geschreven.duur : invoerDuur;
-        ingevoerdeNoten.push({ maat: invoerMaat, start: invoerStart, toonhoogte: rust ? null : toonhoogte });
+        ingevoerdeNoten.push({ maat: invoerMaat, start: invoerStart, ...plek, toonhoogte: rust ? null : toonhoogte });
         const partij = nieuw.partijen.find((item) => item.id === invoerPartijId);
         if (invoerMaat === partij.maten.length - 1
           && invoerStart + stapDuur >= maatduur(partij, invoerMaat)) {
@@ -409,14 +473,14 @@ export function start(app) {
   function voerAkkoordNootIn(stap) {
     const laatste = ingevoerdeNoten.at(-1);
     if (!laatste || !laatste.toonhoogte) return;
-    const toonhoogte = toonhoogteVoor(stap);
+    const toonhoogte = toonhoogteVoor(stap, laatste.maat, laatste.start);
     invoerStap(() => {
       try {
         const nieuw = voegAkkoordNootToe(
-          app.stand.partituur, invoerPartijId, laatste.maat, laatste.start, toonhoogte,
+          app.stand.partituur, invoerPartijId, laatste.maat, laatste.start, toonhoogte, laatste,
         );
         vorigeInvoerToon = toonhoogte;
-        ingevoerdeNoten.push({ maat: laatste.maat, start: laatste.start, toonhoogte });
+        ingevoerdeNoten.push({ ...laatste, toonhoogte });
         pas(nieuw);
         invoerAlter = null;
         teken();
@@ -455,25 +519,13 @@ export function start(app) {
     const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
     const elementIndex = partij?.maten[noot.maat]?.elementen.findIndex((item) => (
       item.soort === 'noot' && item.start === noot.start
+      && item.stem === noot.stem && item.notenbalk === noot.notenbalk
       && item.toonhoogte.stap === noot.toonhoogte.stap
       && item.toonhoogte.alter === noot.toonhoogte.alter
       && item.toonhoogte.octaaf === noot.toonhoogte.octaaf
     ));
     if (elementIndex === undefined || elementIndex < 0) return null;
     return { noot, id: `n-${invoerPartijId}-${noot.maat}-${elementIndex}` };
-  }
-
-  // Hoe vaak een akkoord dezelfde toonhoogte twee keer heeft.
-  function dubbeleTonen(partituur) {
-    let aantal = 0;
-    for (const partij of partituur.partijen) {
-      for (const maat of partij.maten) {
-        const tonen = maat.elementen.filter((item) => item.soort === 'noot' && !item.voorslag)
-          .map((item) => `${item.start} ${item.stem} ${item.notenbalk} ${item.toonhoogte.stap} ${item.toonhoogte.alter} ${item.toonhoogte.octaaf}`);
-        aantal += tonen.length - new Set(tonen).size;
-      }
-    }
-    return aantal;
   }
 
   // Weigert een wijziging die een akkoord twee gelijke noten geeft.
@@ -535,7 +587,7 @@ export function start(app) {
   function cursorInTriool() {
     const partij = app.stand.partituur.partijen.find((item) => item.id === invoerPartijId);
     return Boolean(partij?.maten[invoerMaat]?.elementen.some((item) => (
-      item.tuplet && item.start <= invoerStart && invoerStart < item.start + item.duur
+      item.tuplet && inInvoerStem(item) && item.start <= invoerStart && invoerStart < item.start + item.duur
     )));
   }
 
@@ -605,8 +657,15 @@ export function start(app) {
     pasZonderDubbele(opAlle(app.stand.partituur, idsVoorBewerking(), bewerking));
   }
 
+  function partijVanKeuze() {
+    const partijen = app.stand.partituur.partijen;
+    const id = invoermodus ? invoerPartijId : gekozenPartijId;
+    return partijen.find((item) => item.id === id && item.maten[gekozenMaat])
+      ?? partijen.find((item) => item.maten[gekozenMaat]);
+  }
+
   function onthoudGekozenMaten() {
-    const partij = app.stand.partituur.partijen.find((item) => item.maten[gekozenMaat]);
+    const partij = partijVanKeuze();
     if (!partij) return;
     gekopieerdeReeks = {
       partijId: partij.id,
@@ -623,6 +682,7 @@ export function start(app) {
       gekopieerdeReeks.van,
       gekopieerdeReeks.tot,
       gekozenMaat,
+      partijVanKeuze()?.id,
     ));
   }
 
@@ -1005,13 +1065,11 @@ export function start(app) {
       });
       const maatGroep = [knop, kopieerKnop, leegmaakKnop, herstelKnop];
       if (gekopieerdeReeks !== null) {
-        const plakKnop = maakTekstKnop('Plak na deze maat', plakGekopieerdeReeks);
-        plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten na de gekozen maat');
+        const plakKnop = maakTekstKnop('Plak op deze maat', plakGekopieerdeReeks);
+        plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten op de gekozen maat');
         maatGroep.push(plakKnop);
       }
-      const bronMaat = app.stand.partituur.partijen
-        .map((partij) => partij.maten.find((maat) => maat.index === gekozenMaat))
-        .find(Boolean);
+      const bronMaat = partijVanKeuze()?.maten[gekozenMaat];
       const maatsoortMenu = document.createElement('select');
       maatsoortMenu.className = 'knop editor__knop';
       maatsoortMenu.setAttribute('aria-label', 'Maatsoort vanaf de gekozen maat');
@@ -1109,8 +1167,7 @@ export function start(app) {
         optie.textContent = label;
         sleutelMenu.append(optie);
       }
-      const bronPartij = app.stand.partituur.partijen
-        .find((partij) => partij.maten.some((maat) => maat.index === gekozenMaat));
+      const bronPartij = partijVanKeuze();
       const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, gekozenMaat) : null;
       sleutelMenu.value = `${huidigeSleutel?.teken ?? 'G'}/${huidigeSleutel?.lijn ?? 2}`;
       sleutelMenu.disabled = !bronPartij;
@@ -1147,7 +1204,12 @@ export function start(app) {
       }
       toonsoortMenu.value = String(bronMaat?.toonsoort?.kwinten ?? 0);
       toonsoortMenu.addEventListener('change', () => {
-        pas(zetToonsoort(app.stand.partituur, gekozenMaat, Number(toonsoortMenu.value)));
+        // Als bij de paletten: de noten houden hun klank en andere partijen krijgen dezelfde klinkende toonsoort.
+        pas(voerPaletActieUit(
+          app.stand.partituur,
+          { soort: 'toonsoort', waarde: { kwinten: Number(toonsoortMenu.value) } },
+          { partijId: partijVanKeuze()?.id, maatIndex: gekozenMaat },
+        ));
       });
       maatGroep.push(toonsoortMenu);
       const herhaling = bronMaat?.herhaling;
@@ -1229,7 +1291,7 @@ export function start(app) {
     status.className = `editor__status${aantalGekozen || invoermodus ? ' editor__status--gekozen' : ''}`;
     const invoerPartij = partituur.partijen.find((partij) => partij.id === invoerPartijId);
     status.textContent = invoermodus
-      ? `Invoercursor: ${invoerPartij?.naam ?? 'partij'}, maat ${invoerMaat + 1}, tik ${invoerStart}; duur ${invoerDuur}${invoerAlter === null ? '' : `, ${ALTER_NAAM[invoerAlter]}`}`
+      ? `${invoerPartij?.naam ?? 'Partij'}, maat ${invoerMaat + 1}, tel ${telInMaat(invoerPartij?.maten[invoerMaat], invoerStart)}, ${nootwaardeNaam()}${invoerAlter === null ? '' : `, ${ALTER_NAAM[invoerAlter]}`}`
       : aantalGekozen > 1
       ? `${aantalGekozen} noten gekozen`
       : aantalGekozen === 1 ? 'Noot gekozen' : 'Geen noot gekozen';
@@ -1243,17 +1305,23 @@ export function start(app) {
     selectieStatus.textContent = gekozenMaat === null ? '' : gekozenTot === null
       ? `Maat ${gekozenMaat + 1} gekozen`
       : `Maat ${gekozenMaat + 1} tot ${gekozenTot + 1} gekozen`;
-    selectieStatus.hidden = gekozenMaat === null;
+    const partijen = app.stand.partituur?.partijen ?? [];
+    if (gekozenMaat !== null && partijen.length > 1) {
+      selectieStatus.textContent += ` in ${partijVanKeuze()?.naam}`;
+    }
+    selectieStatus.hidden = gekozenMaat === null || invoermodus;
     balk.append(selectieStatus);
     if (invoermodus) {
       const hint = document.createElement('p');
       hint.className = 'editor__invoerhint';
-      hint.textContent = 'Typ A tot en met G voor een noot en 1 tot en met 5 voor de duur. Punt, +, - en = gelden voor de volgende noot; spatie is een rust.';
+      hint.textContent = 'A tot G: noot. 1 tot 5: duur. Spatie: rust. Esc: klaar.';
       const invoerStatus = document.createElement('div');
       invoerStatus.className = 'editor__invoerstatus';
       const invoerDuurNaam = INVOER_DUUR_NAAM[invoerDuur / (invoerGepunteerd ? 1.5 : 1)];
-      invoerStatus.textContent = `Duur: ${invoerDuurNaam}${invoerGepunteerd ? ' met punt' : ''}, maat ${invoerMaat + 1}`;
-      invoerStatus.setAttribute('aria-live', 'polite');
+      invoerStatus.textContent = `Duur: ${invoerDuurNaam}${invoerGepunteerd ? ' met punt' : ''}, maat ${invoerMaat + 1}`
+        + `${invoerNotenbalk > 1 ? ', onderste balk' : ''}${invoerStem > 1 && invoerNotenbalk === 1 ? ', tweede stem' : ''}`;
+      // Niet in beeld: muisinvoer.js leest hier de gekozen duur uit.
+      invoerStatus.hidden = true;
       vlak.replaceChildren(invoerbalk, balk, hint, invoerStatus);
     } else {
       vlak.replaceChildren(invoerbalk, balk);
@@ -1344,25 +1412,31 @@ export function start(app) {
       gekozen = id;
       gekozenIds = Array.isArray(ids) ? ids : id ? [id] : [];
     }
-    if (id) gekozenMaat = null;
+    if (id) {
+      gekozenMaat = null;
+      gekozenPartijId = leesId(id)?.partijId ?? gekozenPartijId;
+    }
+    // In de invoerstand verplaatst een klik op een noot de cursor daarheen.
+    if (invoermodus && id && !ids && !shiftKey) {
+      const element = zoekElement(app.stand.partituur, id);
+      if (element?.soort === 'noot' || element?.soort === 'rust') zetCursorOp(leesId(id), element);
+    }
     teken();
   });
-  app.op('klik-noot', ({ id }) => {
+  app.op('klik-noot', ({ id, shiftKey }) => {
     if (!invoermodus) {
-      app.meld('kies-noot', { id });
+      app.meld('kies-noot', { id, shiftKey });
       return;
     }
     const plaats = leesId(id);
     const element = plaats && zoekElement(app.stand.partituur, id);
     if (!plaats || (element?.soort !== 'noot' && element?.soort !== 'rust')) return;
-    invoerPartijId = plaats.partijId;
-    invoerMaat = plaats.maatIndex;
-    invoerStart = element.start;
-    gekozenMaat = invoerMaat;
+    zetCursorOp(plaats, element);
     teken();
   });
-  app.op('kies-maat', ({ maat, tot }) => {
+  app.op('kies-maat', ({ maat, tot, partijId }) => {
     if (invoermodus && maat !== invoerMaat) sluitInvoermodus();
+    if (partijId) gekozenPartijId = partijId;
     gekozenMaat = maat;
     gekozenTot = tot ?? null;
     teken();
@@ -1608,7 +1682,7 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
@@ -1630,7 +1704,8 @@ const KNOP_LABEL = {
   "herhaling eind": ["Eind", "repeat"],
   "maat invoegen": ["Invoegen", "plus"],
   "noten herverdelen": ["Herverdelen", "music"],
-  "hokje 1": ["Hokje 1"], "hokje 2": ["Hokje 2"],
+  "plak de gekopieerde": ["Plak", "clipboard-paste"],
+  "hokje 1": ["1."], "hokje 2": ["2."],
   ongedaan: ["Ongedaan", "undo-2"],
   opnieuw: ["Opnieuw", "redo-2"],
   goedkeuren: ["Goedkeuren", "check-check"],

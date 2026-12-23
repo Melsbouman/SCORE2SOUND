@@ -1,7 +1,7 @@
 // Export-knoppen voor MusicXML en MIDI.
 // Wordt gebouwd in pakket 17 van taken-en-plannen/plannen/2026-10-29-score2sound-app.md.
 const AUDIO_FOUTEN = {
-  klankbank: 'Er is nog geen klankbank. Zet een General MIDI-klankbank in app/public/klankbank/standaard.sf3.',
+  klankbank: 'De klanken om het geluid mee te maken ontbreken nog. Probeer het later opnieuw.',
   stil: 'Alle partijen staan uit in de mixer. Zet er minstens één aan.',
 }
 

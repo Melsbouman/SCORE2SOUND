@@ -14,6 +14,8 @@ import { verwijderLijnen } from './vormen.mjs';
 import { vindMaten } from './maten.mjs';
 import { leesBalkkoppen } from './kop.mjs';
 import { zoekNootkoppen } from './koppen.mjs';
+import { zonderSchijnkoppen } from './schijnkoppen.mjs';
+import { koppenAanStokken } from './stokkoppen.mjs';
 import { bepaalDuren } from './duren.mjs';
 import { verwijderHulplijnen } from './hulplijnen.mjs';
 import { zoekVoortekens } from './voortekens.mjs';
@@ -22,6 +24,7 @@ import { leesMeermaatsAantallen } from './cijfers.mjs';
 import { leesTriolen } from './groepcijfers.mjs';
 import { zoekHokjes } from './hokjes.mjs';
 import { bouwPartituur } from './opbouw.mjs';
+import { vindSystemen } from './systemen.mjs';
 import { herstelHerkenning } from '../model/herstel.mjs';
 import { vulRustGaten } from '../model/rustgaten.mjs';
 import { herstelTriolen } from '../model/triolenherstel.mjs';
@@ -98,7 +101,9 @@ export function herkenPagina(origineel) {
   const kaal = verwijderLijnen(zw, raster, schaal);
   const maten = vindMaten(zw, raster, schaal);
   const balkkoppen = leesBalkkoppen(kaal, raster, schaal, { zw, strepen: maten.map((maat) => maat.strepen) });
-  const koppen = zonderKoppenOpRusten(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw }));
+  const gevonden = zonderKoppenOpRusten(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw }));
+  const aangevuld = koppenAanStokken(gevonden, kaal, zw, raster, schaal, { strepen: maten.map((maat) => maat.strepen), balkkoppen });
+  const koppen = zonderSchijnkoppen(aangevuld, kaal, zw, raster, schaal);
   const noten = bepaalDuren(kaal, raster, schaal, koppen);
   // Voortekens op het beeld zonder hulplijnen: een kruis dat een hulplijn raakt, is dan een losse vorm.
   const zonderHulplijnen = verwijderHulplijnen(kaal, raster, schaal, koppen);
@@ -107,7 +112,7 @@ export function herkenPagina(origineel) {
   const aantallen = leesMeermaatsAantallen(kaal, raster, schaal, rusten);
   const triolen = leesTriolen(kaal, raster, schaal, noten);
   const hokjes = zoekHokjes(kaal, raster, schaal);
-  return { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes };
+  return { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten, balkkoppen, noten, voortekens, rusten, aantallen, triolen, hokjes, systemen: vindSystemen(zw, raster, schaal, maten) };
 }
 
 // Een melding over de herkenning zelf (zoals de server die geeft).

@@ -22,11 +22,20 @@ function regel(lijn, n, oneven, verliesvrij) {
     for (let i = 3 - even; i < eind - 2; i += 2) lijn[i] += Math.floor((lijn[i - 1] + lijn[i + 1]) / 2);
     return;
   }
-  for (let i = 0; i < eind; i += 1) lijn[i] *= (i & 1) === even ? K : 1 / K;
-  for (const [factor, begin] of [[DELTA, even], [GAMMA, 1 - even], [BETA, even], [ALFA, 1 - even]]) {
-    for (let i = begin || 2; i < eind - 1; i += 2) lijn[i] -= factor * (lijn[i - 1] + lijn[i + 1]);
-  }
+  for (let i = even; i < eind; i += 2) lijn[i] *= K;
+  for (let i = 1 - even; i < eind; i += 2) lijn[i] *= 1 / K;
+  stap(lijn, eind, DELTA, even);
+  stap(lijn, eind, GAMMA, 1 - even);
+  stap(lijn, eind, BETA, even);
+  stap(lijn, eind, ALFA, 1 - even);
 }
+
+function stap(lijn, eind, factor, begin) {
+  for (let i = begin || 2; i < eind - 1; i += 2) lijn[i] -= factor * (lijn[i - 1] + lijn[i + 1]);
+}
+
+// Zoveel kolommen tegelijk: kolom voor kolom door een breed vlak lopen gebruikt het geheugen slecht.
+const BUNDEL = 16;
 
 // Van het vorige niveau (laag) en de drie banden naar het volgende. vak: {x0, y0, x1, y1}; elke band: {x0, y0, x1, y1, data}.
 export function golfStap(vak, [ll, hl, lh, hh], verliesvrij) {
@@ -41,16 +50,23 @@ export function golfStap(vak, [ll, hl, lh, hh], verliesvrij) {
       for (let x = 0; x < w; x += 1) uit[naar + 2 * x] = band.data[van + x];
     }
   }
-  const lijn = new Float64Array(Math.max(breedte, hoogte) + 2 * RAND);
+  const lijn = new Float64Array(breedte + 2 * RAND);
   for (let y = 0; y < hoogte; y += 1) {
-    for (let x = 0; x < breedte; x += 1) lijn[RAND + x] = uit[y * breedte + x];
+    const rij = uit.subarray(y * breedte, (y + 1) * breedte);
+    lijn.set(rij, RAND);
     regel(lijn, breedte, vak.x0 & 1, verliesvrij);
-    for (let x = 0; x < breedte; x += 1) uit[y * breedte + x] = lijn[RAND + x];
+    for (let x = 0; x < breedte; x += 1) rij[x] = lijn[RAND + x];
   }
-  for (let x = 0; x < breedte; x += 1) {
-    for (let y = 0; y < hoogte; y += 1) lijn[RAND + y] = uit[y * breedte + x];
-    regel(lijn, hoogte, vak.y0 & 1, verliesvrij);
-    for (let y = 0; y < hoogte; y += 1) uit[y * breedte + x] = lijn[RAND + y];
+  const kolommen = Array.from({ length: BUNDEL }, () => new Float64Array(hoogte + 2 * RAND));
+  for (let x0 = 0; x0 < breedte; x0 += BUNDEL) {
+    const aantal = Math.min(BUNDEL, breedte - x0);
+    for (let y = 0; y < hoogte; y += 1) {
+      for (let k = 0; k < aantal; k += 1) kolommen[k][RAND + y] = uit[y * breedte + x0 + k];
+    }
+    for (let k = 0; k < aantal; k += 1) regel(kolommen[k], hoogte, vak.y0 & 1, verliesvrij);
+    for (let y = 0; y < hoogte; y += 1) {
+      for (let k = 0; k < aantal; k += 1) uit[y * breedte + x0 + k] = kolommen[k][RAND + y];
+    }
   }
   return uit;
 }

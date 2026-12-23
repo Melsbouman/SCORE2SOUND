@@ -8,15 +8,13 @@ import { naarGrijs } from '/src/herkenning/beeld.mjs';
 
 // Een JPEG of PNG naar grijs, met de beeldontcijferaar van de browser. Te grote beelden meteen verkleind (een canvas mag op een
 // iPhone of iPad niet veel groter zijn dan 16 miljoen pixels). Een losse foto staat zoals de camera hem bedoelde; een beeld in
-// een pdf zoals de pdf hem plaatst.
+// een pdf zoals de pdf hem plaatst. Het bestand wordt één keer ontcijferd; verkleinen gaat vanuit dat beeld.
 async function ontcijfer(bytes, type, { foto = false } = {}) {
-  const blob = new Blob([bytes], { type });
-  const draaiing = foto ? 'from-image' : 'none';
-  let bitmap = await createImageBitmap(blob, { imageOrientation: draaiing });
+  let bitmap = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: foto ? 'from-image' : 'none' });
   const factor = Math.max(1, bitmap.width / MAX_BREEDTE, Math.sqrt((bitmap.width * bitmap.height) / 16e6));
   if (factor > 1) {
-    const kleiner = await createImageBitmap(blob, {
-      imageOrientation: draaiing, resizeWidth: Math.floor(bitmap.width / factor), resizeHeight: Math.floor(bitmap.height / factor), resizeQuality: 'high',
+    const kleiner = await createImageBitmap(bitmap, {
+      resizeWidth: Math.floor(bitmap.width / factor), resizeHeight: Math.floor(bitmap.height / factor), resizeQuality: 'high',
     });
     bitmap.close?.();
     bitmap = kleiner;
