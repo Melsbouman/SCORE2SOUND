@@ -612,6 +612,6 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 
 /* Telefoon en tablet: de werkbalkrijen blijven schuifbaar, zonder dikke schuifbalk eronder. */
 @media (max-width: 899px) {
-  .lint .lint__tabs, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
-  .lint .lint__tabs::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
+  .lint .lint__tabs, .lint .lint__paneel, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
+  .lint .lint__tabs::-webkit-scrollbar, .lint .lint__paneel::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
 }

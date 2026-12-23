@@ -1,6 +1,7 @@
 import { controleerMaatduur } from '/src/controle/maatduur.mjs';
 import { opslag } from '../projectopslag.js';
 import { startProjectGeheugen } from '../projectgeheugen.js';
+import { startAutobewaren } from '../autobewaren.js';
 
 const nietBereikbaar = 'De server is niet bereikbaar. Probeer het opnieuw.';
 const sorteringSleutel = 'score2sound-projecten-sortering';
@@ -26,9 +27,6 @@ export function start(app) {
   const legeMappen = new Set();
   const verwijderTimers = new Map();
   const verwijderBevestigingen = new Set();
-  let laatstBewaardePartituur = app.stand.project
-    ? JSON.stringify(app.stand.partituur)
-    : null;
 
   function tekenBibliotheekMappen() {
     if (!bibliotheekMappen || projecten === null) return;
@@ -98,7 +96,6 @@ export function start(app) {
   async function openStuk(id) {
     try {
       const geopend = await opslag.open(id);
-      laatstBewaardePartituur = JSON.stringify(geopend.partituur);
       app.zet({
         partituur: geopend.partituur,
         meldingen: controleerMaatduur(geopend.partituur),
@@ -114,15 +111,15 @@ export function start(app) {
 
   async function bewaar(naam) {
     const partituur = app.stand.partituur;
-    const partituurJson = JSON.stringify(partituur);
+    const vorigId = app.stand.project?.id;
     const project = await opslag.bewaar({
-      id: app.stand.project?.id,
+      id: vorigId,
       naam,
       partituur,
       versies: app.stand.versies
     });
-    laatstBewaardePartituur = partituurJson;
-    app.zet({ project: { id: project.id, naam: project.naam } });
+    // Is er intussen een ander stuk geopend, dan blijft dat het huidige project.
+    if (app.stand.project?.id === vorigId) app.zet({ project: { id: project.id, naam: project.naam } });
     return project;
   }
 
@@ -585,7 +582,6 @@ export function start(app) {
           knop.addEventListener('click', async () => {
             try {
               const geopend = await opslag.open(project.id);
-              laatstBewaardePartituur = JSON.stringify(geopend.partituur);
               app.zet({
                 partituur: geopend.partituur,
                 meldingen: controleerMaatduur(geopend.partituur),
@@ -618,20 +614,17 @@ export function start(app) {
 
   teken();
   startProjectGeheugen(app, { opslag, kast: window.localStorage, adres: window.location });
-  setInterval(async () => {
-    if (!app.stand.project || !app.stand.partituur) return;
-    if (JSON.stringify(app.stand.partituur) === laatstBewaardePartituur) return;
-
-    try {
-      await bewaar(app.stand.project.naam);
+  startAutobewaren(app, {
+    pagina: globalThis.document,
+    bewaar: async (naam) => {
+      await bewaar(naam);
       status = `Automatisch bewaard om ${new Date().toLocaleTimeString('nl-NL', {
         hour: '2-digit',
         minute: '2-digit'
       })}`;
       teken();
-    } catch {
-    }
-  }, 120000);
+    },
+  });
   app.op('partituur', teken);
   app.op('project', teken);
   app.op('bewaar-project', async ({ naam }) => {

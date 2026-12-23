@@ -54,7 +54,8 @@
   .zijbalk__accountknop { width: 44px; padding: 10px 12px; }
   .zijbalk__accountknop span { display: none; }
   .zijbalk__accountmenu { right: 0; left: auto; width: min(300px, calc(100vw - 24px)); }
-  .zijbalk__navigatie { order: 3; width: 100%; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .zijbalk__navigatie { order: 3; width: 100%; flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .zijbalk__navigatie::-webkit-scrollbar { display: none; }
   .zijbalk__groep { display: contents; }
   .zijbalk__groep h2, .zijbalk__recent, .zijbalk__vul, .zijbalk__voet { display: none; }
   .zijbalk__item { flex: 0 0 auto; }
