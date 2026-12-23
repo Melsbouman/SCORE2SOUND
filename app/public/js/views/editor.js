@@ -39,6 +39,7 @@ import {
 import { voerPaletActieUit } from '/src/model/paletactie.mjs';
 import { alterOpPlek } from '/src/model/muisinvoer.mjs';
 import { opAlle, verwijderAlle } from '/src/model/meerdere.mjs';
+import { INTERVALLEN, transponeerNoten, transponeerHelePartij } from '/src/model/transponeren.mjs';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 import {
   schrijfNoot,
@@ -96,6 +97,9 @@ export function start(app) {
   let gekozenPartijId = null;
   let gekopieerdeReeks = null;
   let statusBalk = null;
+  let transponeerOpen = false;
+  let transponeerWat = 'noten';
+  let transponeerInterval = 'halve';
   let vorigePartituur = app.stand.partituur;
   let vorigProjectId = app.stand.project?.id ?? null;
   let bezigMetGeschiedenis = false;
@@ -805,6 +809,74 @@ export function start(app) {
     }
   }
 
+  // Het paneel onder de knoppenbalk: wat er verschuift, hoe ver en welke kant op.
+  function maakTransponeerPaneel(heeftNoot) {
+    const paneel = document.createElement('div');
+    paneel.className = 'editor__transponeer';
+    paneel.setAttribute('role', 'group');
+    paneel.setAttribute('aria-label', 'Transponeren');
+
+    function keuzelijst(naam, opties, waarde, kies) {
+      const label = document.createElement('label');
+      label.textContent = naam;
+      const lijst = document.createElement('select');
+      lijst.className = 'knop';
+      for (const [optieWaarde, tekst] of opties) {
+        const optie = document.createElement('option');
+        optie.value = optieWaarde;
+        optie.textContent = tekst;
+        lijst.append(optie);
+      }
+      lijst.value = waarde;
+      lijst.addEventListener('change', () => kies(lijst.value));
+      label.append(lijst);
+      paneel.append(label);
+      return lijst;
+    }
+
+    const doelen = app.stand.partituur.partijen.map((partij) => [`partij:${partij.id}`, `Hele partij: ${partij.naam}`]);
+    if (heeftNoot) doelen.unshift(['noten', 'Gekozen noten']);
+    const eigenPartij = leesId(gekozen ?? '')?.partijId ?? gekozenPartijId;
+    const standaard = heeftNoot ? 'noten'
+      : (doelen.find(([waarde]) => waarde === `partij:${eigenPartij}`) ?? doelen[0])?.[0];
+    const doel = keuzelijst('Wat', doelen,
+      doelen.some(([waarde]) => waarde === transponeerWat) ? transponeerWat : standaard,
+      (waarde) => { transponeerWat = waarde; });
+    keuzelijst('Hoe ver', INTERVALLEN.map((item) => [item.id, item.naam]), transponeerInterval,
+      (waarde) => { transponeerInterval = waarde; });
+
+    function knop(naam, actie) {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'knop';
+      element.textContent = naam;
+      element.addEventListener('click', actie);
+      paneel.append(element);
+    }
+
+    for (const [naam, richting] of [['Omhoog', 1], ['Omlaag', -1]]) {
+      knop(naam, () => {
+        let nieuw;
+        try {
+          nieuw = doel.value === 'noten'
+            ? transponeerNoten(app.stand.partituur, idsVoorBewerking(), transponeerInterval, richting)
+            : transponeerHelePartij(app.stand.partituur, doel.value.slice('partij:'.length), transponeerInterval, richting);
+        } catch (fout) {
+          if (!(fout instanceof Error)) throw fout;
+          statusBalk.textContent = fout.message;
+          return;
+        }
+        // In een keer, zodat een keer ongedaan maken alles terugzet.
+        pas(nieuw);
+      });
+    }
+    knop('Sluiten', () => {
+      transponeerOpen = false;
+      teken();
+    });
+    return paneel;
+  }
+
   function teken() {
     const partituur = app.stand.partituur;
     if (!partituur) {
@@ -1080,9 +1152,18 @@ export function start(app) {
 
     const isNoot = heeftNoot;
     const heeftKeuze = elementen.length > 0;
+    function transponeerKnop() {
+      const knop = maakTekstKnop('Transponeren', () => {
+        transponeerOpen = !transponeerOpen;
+        teken();
+      }, invoermodus);
+      knop.setAttribute('aria-pressed', String(transponeerOpen && !invoermodus));
+      return knop;
+    }
     groep([
       maakKnop('Halve toon hoger', PICTOGRAMMEN.hoger, () => pasAlle((partituur, id) => verschuifHalvetoon(partituur, id, 1)), !isNoot),
       maakKnop('Halve toon lager', PICTOGRAMMEN.lager, () => pasAlle((partituur, id) => verschuifHalvetoon(partituur, id, -1)), !isNoot),
+      transponeerKnop(),
     ]);
     const invoerbalk = maakInvoerbalk({ elementen, element, isNoot, heeftKeuze });
     groep([
@@ -1388,7 +1469,7 @@ export function start(app) {
       invoerStatus.hidden = true;
       vlak.replaceChildren(invoerbalk, balk, hint, invoerStatus);
     } else {
-      vlak.replaceChildren(invoerbalk, balk);
+      vlak.replaceChildren(invoerbalk, balk, ...(transponeerOpen ? [maakTransponeerPaneel(heeftNoot)] : []));
     }
     markeerSelectie();
   }
@@ -1439,6 +1520,7 @@ export function start(app) {
     vorigProjectId = projectId;
     if (bronGewijzigd || anderProject || projectReset || !partituur) {
       wisGeschiedenis();
+      transponeerOpen = false;
       if (bronGewijzigd || anderProject) {
         gekozen = null;
         gekozenIds = [];
@@ -1762,7 +1844,7 @@ import { iconSvg } from "../iconen.js";
 const KNOPPENBALK_GROEPEN = [
   ["Noot", ["noten invoeren", "heel", "half", "kwart", "achtste", "zestiende", "rust", "punt", "triool"]],
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
-  ["Toonhoogte", ["hoger", "lager"]],
+  ["Toonhoogte", ["hoger", "lager", "transponeren"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
   ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "knip maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
@@ -1775,7 +1857,7 @@ const KNOP_LABEL = {
   heel: ["Heel"], half: ["Half"], kwart: ["Kwart"], achtste: ["Achtste"], zestiende: ["Zestiende"],
   rust: ["Rust"], punt: ["Punt"], triool: ["Triool"],
   kruis: ["Kruis"], mol: ["Mol"], herstelling: ["Herstel"], dubbelkruis: ["Dubbelkruis"], dubbelmol: ["Dubbelmol"],
-  hoger: ["Omhoog", "arrow-up"], lager: ["Omlaag", "arrow-down"],
+  hoger: ["Omhoog", "arrow-up"], lager: ["Omlaag", "arrow-down"], transponeren: ["Transpon.", "music"],
   fermate: ["Fermate"], staccato: ["Staccato"], accent: ["Accent"], tenuto: ["Tenuto"], overbinding: ["Overbinding"],
   "maat klopt": ["Maat klopt", "check"],
   "maatduur herstellen": ["Maatduur", "rotate-ccw"],
