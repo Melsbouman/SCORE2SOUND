@@ -101,7 +101,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       let inX = 0;
       let inX1 = 0;
       let k = x;
-      while (p >= 0 && p < hoogte && leeg <= gat) {
+      // Het gat mag alleen vlak bij de kop groter zijn: verderop zou het tekst of streepjes aan elkaar knopen.
+      while (p >= 0 && p < hoogte && leeg <= (Math.abs(p - y) < ia ? gat : 1)) {
         if (mee && !zwart(k, p) && !zwart(k + 1, p)) {
           if (zwart(k - 1, p) && x - k < mee) k -= 1;
           else if (zwart(k + 2, p) && k - x < mee) k += 1;
