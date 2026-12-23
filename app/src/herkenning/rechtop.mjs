@@ -140,6 +140,47 @@ function vierBladen(blad, gevonden) {
   return delen.every((deel) => balkenVan(deel).balken.length >= 2) ? delen : null;
 }
 
+// Stroken van een blad met een andere maat dan de rest: op een gekopieerd vel staan soms een groot en een klein muziekstuk
+// onder elkaar. `gevonden` heeft één schaal voor het hele blad en vindt dan alleen de balken van één maat. Een hoge strook
+// zonder balken krijgt daarom een eigen zoektocht; levert die lange balken van een duidelijk andere maat, dan gaat het blad
+// daar uit elkaar. Geeft de y-waarden om op te knippen (leeg: niets te knippen).
+const MINSTE_STROOK = 0.15;
+
+function strookGrenzen(blad, gevonden) {
+  const midden = blad.breedte / 2;
+  const y = (lijn) => lijn.a + lijn.b * midden;
+  const vakken = (balken, bij = 0) => balken.map((balk) => [y(balk.lijnen[0]) + bij, y(balk.lijnen[4]) + bij]).sort((p, q) => p[0] - q[0]);
+  const bezet = vakken(gevonden.balken);
+  const grenzen = [];
+  for (let i = 0; i <= bezet.length; i += 1) {
+    const vrijBoven = i === 0 ? 0 : bezet[i - 1][1];
+    const vrijOnder = i === bezet.length ? blad.hoogte : bezet[i][0];
+    if (vrijOnder - vrijBoven < MINSTE_STROOK * blad.hoogte) continue;
+    // Ruimte houden voor de noten boven en onder de gevonden balken.
+    const rand = Math.round(2 * gevonden.schaal.lijnafstand);
+    const y0 = Math.round(vrijBoven) + (i === 0 ? 0 : rand);
+    const y1 = Math.round(vrijOnder) - (i === bezet.length ? 0 : rand);
+    const eigen = balkenVan(uitsnede(blad, 0, blad.breedte, y0, y1));
+    const lang = eigen.balken.filter((balk) => {
+      const verhouding = balk.lijnafstand / gevonden.schaal.lijnafstand;
+      return balk.rechts - balk.links >= blad.breedte * 0.5 && (verhouding > 1.25 || verhouding < 0.8);
+    });
+    if (lang.length < 2) continue;
+    const eigenVakken = vakken(lang, y0);
+    if (i > 0) grenzen.push(Math.round((vrijBoven + eigenVakken[0][0]) / 2));
+    if (i < bezet.length) grenzen.push(Math.round((eigenVakken.at(-1)[1] + vrijOnder) / 2));
+  }
+  return grenzen;
+}
+
+function perMaat(blad, gevonden, graden) {
+  const grenzen = gevonden.balken.length ? [0, ...strookGrenzen(blad, gevonden), blad.hoogte] : [];
+  if (grenzen.length <= 2) return null;
+  return grenzen.slice(1).map((y1, i) => ({
+    ...uitsnede(blad, 0, blad.breedte, grenzen[i], y1), herkomst: { draai: graden, helft: `strook${i + 1}` },
+  }));
+}
+
 export function zetRechtop(grijs) {
   let graden = 0;
   let blad = grijs;
@@ -164,7 +205,8 @@ export function zetRechtop(grijs) {
   }
 
   const heel = [{ ...blad, herkomst: { draai: graden, helft: null } }];
-  if (blad.breedte <= 1.2 * blad.hoogte || gevonden.balken.length === 0) return heel;
+  if (gevonden.balken.length === 0) return heel;
+  if (blad.breedte <= 1.2 * blad.hoogte) return perMaat(blad, gevonden, graden) ?? heel;
   const vier = vierBladen(blad, gevonden);
   if (vier) return vier.map(({ helft, ...deel }) => ({ ...deel, herkomst: { draai: graden, helft } }));
   const x = witteStrook(gevonden.zw, gevonden.schaal);
