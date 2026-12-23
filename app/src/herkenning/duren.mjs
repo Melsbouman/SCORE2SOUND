@@ -91,7 +91,7 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
   // De langste verticale strook in een paar kolommen, vanaf rij y in richting stap (-1 omhoog, 1 omlaag). Een stok van één
   // pixel breed wiebelt op een scan tussen twee kolommen: we volgen daarom een band van twee kolommen (x en x + 1).
   // Met `mee` schuift de band zoveel pixels met een scheve stok mee.
-  const strook = (kolommen, y, stap, mee = 0) => {
+  const strook = (kolommen, y, stap, mee = 0, gat = 1) => {
     let beste = { x: kolommen[0], lengte: 0, eind: y };
     for (const x of kolommen) {
       let p = y;
@@ -101,7 +101,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       let inX = 0;
       let inX1 = 0;
       let k = x;
-      while (p >= 0 && p < hoogte && leeg <= 1) {
+      // Het gat mag alleen vlak bij de kop groter zijn: verderop zou het tekst of streepjes aan elkaar knopen.
+      while (p >= 0 && p < hoogte && leeg <= (Math.abs(p - y) < ia ? gat : 1)) {
         if (mee && !zwart(k, p) && !zwart(k + 1, p)) {
           if (zwart(k - 1, p) && x - k < mee) k -= 1;
           else if (zwart(k + 2, p) && k - x < mee) k += 1;
@@ -224,9 +225,9 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       // Eén kolom extra naar buiten staat achteraan: die telt alleen als hij echt langer is (een kop die iets te ver naar binnen
       // geschat is), zodat de gewone kolommen bij gelijke lengte voorgaan.
       const kolommen = (rand, binnen) => [...Array.from({ length: marge + 3 }, (_, i) => rand + binnen * (i - 2)), rand - binnen * 3];
-      const zoekStok = (mee) => {
-        const op = strook(kolommen(rechtsKant, -1), Math.round(yKop - kop.hoogte * 0.25), -1, mee);
-        const neer = strook(kolommen(linksKant, 1), Math.round(yKop + kop.hoogte * 0.25), 1, mee);
+      const zoekStok = (mee, gat) => {
+        const op = strook(kolommen(rechtsKant, -1), Math.round(yKop - kop.hoogte * 0.25), -1, mee, gat);
+        const neer = strook(kolommen(linksKant, 1), Math.round(yKop + kop.hoogte * 0.25), 1, mee, gat);
         return op.lengte >= neer.lengte ? { ...op, richting: 'op', stap: -1 } : { ...neer, richting: 'neer', stap: 1 };
       };
       const stok = zoekStok(0);
@@ -244,7 +245,8 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
         // Niets gevonden: een scheve stok kan vlak voor de waardestreep de band uit zijn gelopen. Alleen een streep telt dan;
         // een rafel aan het eind van de stok is geen vlag.
         if (delingen === 0) {
-          const scheef = zoekStok(2);
+          // Zonder stok: dan mag er ook een gaatje in zitten, waar een notenbalklijn is weggehaald.
+          const scheef = zoekStok(2, stok.lengte < ia * 2 ? Math.round(ia * 0.4) : 1);
           if (scheef.lengte > stok.lengte && scheef.lengte >= ia * 2) {
             delingen = strepenBij(scheef);
             if (delingen > 0) {
