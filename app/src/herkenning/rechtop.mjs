@@ -1,26 +1,29 @@
-// Een liggende scan rechtop zetten, vóór de eigen herkenning. Sommige pdf's hebben een pagina met een scan van twee bladzijden
-// naast elkaar die 90 graden gedraaid staat (zoals Masque). Werkwijze: staan er op het blad notenbalken, dan blijft het zoals het
-// is. Anders wordt het blad 90 en 270 graden gedraaid en gaat de draaiing met de meeste notenbalken door. Is het gedraaide blad
-// meer dan 1,2 keer zo breed als hoog, dan zijn het twee bladzijden: die worden geknipt op de witste kolom in het middelste
-// vijfde deel, en alleen de helften met notenbalken blijven over. Vindt geen draaiing notenbalken, dan komt het blad ongewijzigd
-// terug. Elk teruggegeven blad ({ breedte, hoogte, pixels }, 0 = zwart) krijgt herkomst: { draai, helft }.
+// Een scan rechtop zetten, vóór de eigen herkenning. Staan er op het blad geen lange notenbalken, dan wordt het blad 90 en 270
+// graden gedraaid en gaat de draaiing met de meeste notenbalken door. Daarna wordt een blad dat op zijn kop staat 180 graden
+// gedraaid (zie opZijnKop). Is het blad meer dan 1,2 keer zo breed als hoog en zit er midden een witte strook zonder notenlijnen met aan
+// beide kanten notenbalken (twee bladzijden naast elkaar, zoals Masque), dan wordt het daar geknipt, links eerst. Vindt geen
+// draaiing notenbalken, dan komt het blad ongewijzigd terug. Elk teruggegeven blad ({ breedte, hoogte, pixels }, 0 = zwart)
+// krijgt herkomst: { draai, helft }.
 import { zwartWit, papierDrempel } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
 import { draai } from './bladen.mjs';
 
-// De notenbalken op een grijs blad (ook met een drempel net onder het papier, voor lichtgrijze lijnen).
+// De notenbalken op een grijs blad (ook met een drempel net onder het papier, voor lichtgrijze lijnen), met het zwartwitbeeld
+// en de schaal waarmee ze gevonden zijn.
 function balkenVan(grijs) {
   try {
     let zw = zwartWit(grijs);
-    let raster = vindBalken(zw, meetSchaal(zw));
+    let schaal = meetSchaal(zw);
+    let raster = vindBalken(zw, schaal);
     if (!raster.balken.length) {
       zw = zwartWit(grijs, { drempel: papierDrempel(grijs.pixels) });
-      raster = vindBalken(zw, meetSchaal(zw));
+      schaal = meetSchaal(zw);
+      raster = vindBalken(zw, schaal);
     }
-    return raster.balken;
+    return { balken: raster.balken, zw, schaal };
   } catch {
-    return [];
+    return { balken: [] };
   }
 }
 // De totale lengte van de notenbalken: een echte balk loopt over het blad, losse treffers in een gedraaid blad zijn kort.
@@ -36,53 +39,107 @@ function kolommen(grijs, x0, x1) {
   return { breedte, hoogte: grijs.hoogte, pixels };
 }
 
-// De witste kolom in het middelste vijfde deel (bij gelijke kolommen de middelste ervan).
-function knipPlek(grijs) {
-  const van = Math.floor(grijs.breedte * 0.4);
-  const tot = Math.max(van + 1, Math.ceil(grijs.breedte * 0.6));
-  let beste = -1;
-  let kandidaten = [];
-  for (let x = van; x < tot && x < grijs.breedte; x += 1) {
-    let som = 0;
-    for (let y = 0; y < grijs.hoogte; y += 1) som += grijs.pixels[y * grijs.breedte + x];
-    if (som > beste) {
-      beste = som;
-      kandidaten = [x];
-    } else if (som === beste) {
-      kandidaten.push(x);
+// Een maatstreep aan het uiteinde x van een balk: een kolom die de balk van boven tot onder vult.
+function streepAan(zw, balk, x, s) {
+  const yOp = (l, k) => balk.lijnen[l].a + balk.lijnen[l].b * k;
+  for (let k = Math.max(0, Math.round(x - 0.8 * s)); k <= Math.min(zw.breedte - 1, x + 0.8 * s); k += 1) {
+    let zwart = 0;
+    let totaal = 0;
+    for (let y = Math.round(yOp(0, k)); y <= yOp(4, k); y += 1) { totaal += 1; zwart += zw.pixels[y * zw.breedte + k] ?? 0; }
+    if (zwart >= totaal * 0.9) return true;
+  }
+  return false;
+}
+
+// Het deel zwarte pixels van x0 tot 3,5 lijnafstanden verder, in en net rond de balk: sleutel en voortekens maken het
+// begin van een balk dichter dan het eind.
+function dichtheid(zw, balk, x0, s) {
+  const yOp = (l, k) => balk.lijnen[l].a + balk.lijnen[l].b * k;
+  let zwart = 0;
+  let totaal = 0;
+  for (let k = Math.max(0, Math.round(x0)); k <= Math.min(zw.breedte - 1, x0 + 3.5 * s); k += 1) {
+    for (let y = Math.round(yOp(0, k) - 1.2 * s); y <= yOp(4, k) + 1.2 * s; y += 1) { totaal += 1; zwart += zw.pixels[y * zw.breedte + k] ?? 0; }
+  }
+  return totaal ? zwart / totaal : 0;
+}
+
+// Een losse balk eindigt rechts met een maatstreep en begint links zonder (daar staat de sleutel). Is het andersom, dan
+// staat het blad op zijn kop. Staan er strepen aan beide kanten (verbonden balken, oude drukken), dan beslist alleen na een
+// kwartslag de sleutel: per balk hoort het begin dichter te zijn dan het eind.
+function opZijnKop({ balken, zw, schaal }, gedraaid) {
+  if (balken.length === 0) return false;
+  const s = schaal.lijnafstand;
+  const tel = (kant) => balken.filter((balk) => streepAan(zw, balk, balk[kant], s)).length;
+  const links = tel('links');
+  if (links < 2 || links <= balken.length / 2) return false;
+  if (tel('rechts') * 2 <= links) return true;
+  if (!gedraaid) return false;
+  const verschil = balken.map((balk) => dichtheid(zw, balk, balk.links, s) - dichtheid(zw, balk, balk.rechts - 3.5 * s, s));
+  const eindDichter = verschil.filter((v) => v < 0).length;
+  return eindDichter >= 2 && eindDichter > 2 * verschil.filter((v) => v > 0).length;
+}
+
+// Per kolom het aantal pixels dat in een liggend stuk van minstens 2 lijnafstanden zit: notenlijnen, geen vlekken of haakjes.
+function doorLijnen(zw, s) {
+  const door = new Uint32Array(zw.breedte);
+  for (let y = 0; y < zw.hoogte; y += 1) {
+    const rij = y * zw.breedte;
+    let begin = 0;
+    for (let x = 0; x <= zw.breedte; x += 1) {
+      if (x < zw.breedte && zw.pixels[rij + x]) continue;
+      if (x - begin >= 2 * s) for (let k = begin; k < x; k += 1) door[k] += 1;
+      begin = x + 1;
     }
   }
-  return kandidaten[Math.floor(kandidaten.length / 2)];
+  return door;
+}
+
+// Het midden van de brede witte strook tussen twee bladzijden naast elkaar, of null. Een balk die doorloopt zet een lijn in
+// elke kolom, dus op een gewone liggende bladzijde is er geen strook. Vlekken, haakjes en één los lijntje in de vouw mogen
+// wel: een balk telt 5 lijnen, hier mogen er geen 3 door.
+function witteStrook(zw, { lijnafstand: s, lijndikte }) {
+  const door = doorLijnen(zw, s);
+  let beste = 0;
+  let midden = null;
+  let lengte = 0;
+  for (let x = Math.round(zw.breedte * 0.4); x < zw.breedte * 0.6; x += 1) {
+    let inkt = 0;
+    for (let y = 0; y < zw.hoogte; y += 1) inkt += zw.pixels[y * zw.breedte + x];
+    lengte = door[x] < 3 * lijndikte && inkt <= zw.hoogte * 0.012 ? lengte + 1 : 0;
+    if (lengte > beste) { beste = lengte; midden = x - Math.floor(lengte / 2); }
+  }
+  return beste >= 3 * s ? midden : null;
 }
 
 export function zetRechtop(grijs) {
-  const onveranderd = (blad) => ({ ...blad, herkomst: { draai: 0, helft: null } });
-  // Staat er een notenbalk die minstens half zo breed is als het blad, dan staat het rechtop en proberen we geen draaiingen
-  // (dat kost bij elk gewoon blad tijd). Een gedraaid blad geeft hooguit korte losse treffers.
-  const eigen = balkenVan(grijs);
-  if (eigen.some((balk) => balk.rechts - balk.links >= grijs.breedte * 0.5)) return [onveranderd(grijs)];
-  let beste = null;
-  // Anders draait alleen een duidelijk betere draaiing het blad om.
-  let aantal = lengteVan(eigen) * 1.5;
-  for (const graden of [90, 270]) {
-    const gedraaid = draai(grijs, graden);
-    const balken = balkenVan(gedraaid);
-    const n = lengteVan(balken);
-    if (n > aantal && balken.length > 0) {
-      aantal = n;
-      beste = { graden, gedraaid };
+  let graden = 0;
+  let blad = grijs;
+  let gevonden = balkenVan(grijs);
+
+  if (!gevonden.balken.some((balk) => balk.rechts - balk.links >= grijs.breedte * 0.5)) {
+    let aantal = lengteVan(gevonden.balken) * 1.5;
+    for (const kwart of [90, 270]) {
+      const gedraaid = draai(grijs, kwart);
+      const poging = balkenVan(gedraaid);
+      // De lengte van alle balken samen, niet het aantal: een scheef gescand blad heeft in een verkeerde stand soms meer, maar
+      // korte stukjes, en het goede heeft lange balken. Draaien loont pas als het ruim meer oplevert dan het blad zoals het is.
+      const n = lengteVan(poging.balken);
+      if (n > aantal && poging.balken.length > 0) { aantal = n; graden = kwart; blad = gedraaid; gevonden = poging; }
     }
   }
-  if (!beste) return [onveranderd(grijs)];
-  const { graden, gedraaid } = beste;
-  if (gedraaid.breedte <= 1.2 * gedraaid.hoogte) return [{ ...gedraaid, herkomst: { draai: graden, helft: null } }];
-  const x = knipPlek(gedraaid);
-  const helften = [
-    ['links', kolommen(gedraaid, 0, x)],
-    ['rechts', kolommen(gedraaid, x, gedraaid.breedte)],
-  ];
-  const uit = helften
-    .filter(([, blad]) => blad.breedte > 0 && balkenVan(blad).length > 0)
-    .map(([helft, blad]) => ({ ...blad, herkomst: { draai: graden, helft } }));
-  return uit.length ? uit : [{ ...gedraaid, herkomst: { draai: graden, helft: null } }];
+  // Een kwartslag naar links of naar rechts geeft even lange balken: of het daarna op zijn kop staat, blijkt uit de strepen en de dichtheid.
+  if (opZijnKop(gevonden, graden !== 0)) {
+    graden = (graden + 180) % 360;
+    blad = draai(grijs, graden);
+    gevonden = balkenVan(blad);
+  }
+
+  const heel = [{ ...blad, herkomst: { draai: graden, helft: null } }];
+  if (blad.breedte <= 1.2 * blad.hoogte || gevonden.balken.length === 0) return heel;
+  const x = witteStrook(gevonden.zw, gevonden.schaal);
+  if (x === null) return heel;
+  const helften = [['links', 0, x], ['rechts', x, blad.breedte]].map(([helft, x0, x1]) => (
+    { ...kolommen(blad, x0, x1), herkomst: { draai: graden, helft } }
+  ));
+  return helften.every((deel) => balkenVan(deel).balken.length > 0) ? helften : heel;
 }
