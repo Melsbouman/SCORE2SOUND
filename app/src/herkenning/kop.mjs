@@ -232,6 +232,19 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
       if (onder - boven >= 10.5 && ((boven <= -1.2 && onder >= 9.5) || (scores.G >= 0.75 && boven <= -0.7 && onder >= 8.5))) soort = 'G';
       else if (onder - boven >= 5.5 && onder - boven <= 9.8 && boven >= -2.6 && onder <= 10.5) soort = scores.F >= scores.C ? 'F' : 'C';
       if (!soort || scores[soort] < 0.55) return null;
+      // Een C-sleutel begint met een dikke balk over (vrijwel) zijn hele hoogte. Zonder die balk zijn het de mollen van een
+      // regel die zonder sleutel gedrukt is. De balk kan een losse vorm zijn, net te smal om zelf als eerste te tellen.
+      let zonderBalk = false;
+      if (soort === 'C') {
+        let dik = 0;
+        const van = Math.max(Math.ceil(balk.links), Math.round(kader.links - ia * 1.2));
+        for (let x = van; x <= kader.links + (kader.rechts - kader.links) * 0.4; x += 1) {
+          let zwart = 0;
+          for (let y = kader.boven; y <= kader.onder; y += 1) if (labels[y * breedte + x]) zwart += 1;
+          if (zwart >= (kader.onder - kader.boven + 1) * 0.75) dik += 1;
+        }
+        zonderBalk = dik < ia * 0.25;
+      }
       // De lijn van de sleutel (van onder geteld): G op de tweede, F op de vierde; een C-sleutel staat met zijn midden op een lijn.
       let lijn = soort === 'G' ? 2 : 4;
       if (soort === 'C') lijn = 5 - Math.round((boven + onder) / 4);
@@ -242,9 +255,10 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
           if (v.links > rechts && v.links - rechts <= ia * 0.7 && v.rechts - v.links <= ia * 0.6 && v.onder - v.boven <= ia * 0.6) rechts = Math.max(rechts, v.rechts);
         }
       }
-      return { soort, lijn, links: kader.links, rechts, ids: sleutelIds };
+      return { soort, lijn, links: kader.links, rechts, ids: sleutelIds, zonderBalk };
     };
-    const sleutel = leesSleutel();
+    const gevondenSleutel = leesSleutel();
+    const sleutel = gevondenSleutel?.zonderBalk ? null : gevondenSleutel;
     if (sleutel) {
       uit.sleutel = { soort: sleutel.soort, lijn: sleutel.lijn, links: sleutel.links, rechts: sleutel.rechts };
       uit.einde = sleutel.rechts + 1;
@@ -284,7 +298,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     // plek van de buik, en na een eerste mol mag een volgende mol ook alleen een buik met een stukje stok zijn (dan vergelijken
     // we met het onderste deel van het sjabloon, en moet het duidelijk lijken).
     // Geeft { n (aantal vormen), kader, soort, plek, score } of null.
-    const leesTeken = (lijst, j, namen, plek) => {
+    const leesTeken = (lijst, j, namen, plek, ruimte = 0.8) => {
       let beste = null;
       for (let n = 1; n <= 5 && j + n <= lijst.length; n += 1) {
         const deel = lijst.slice(j, j + n);
@@ -320,7 +334,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
           const buik = buikVan(isZwart, kader);
           if (buik !== null) ankers.push(buik - molBuik);
         }
-        if (!ankers.some((y) => Math.abs(stapVan(y, xm) - juist) <= 0.8)) continue;
+        if (!ankers.some((y) => Math.abs(stapVan(y, xm) - juist) <= ruimte)) continue;
         if (!beste || best.score > beste.score) beste = { n, kader, soort: t.naam, plek: juist, score: best.score };
       }
       return beste;
@@ -356,13 +370,17 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     };
     // Staat er vlak na een teken (tot ongeveer 0,3 lijnafstand) een nootkop op dezelfde plek, dan is het een voorteken van die
     // noot, geen deel van een voortekening. Na een voortekening staat de eerste noot verder weg.
-    const nootErna = (teken) => {
+    const nootErna = (teken, ver = 0.3) => {
       const y = Math.round(yOp(teken.stap, teken.rechts));
-      for (let x = teken.rechts + 1; x <= teken.rechts + Math.round(ia * 0.3); x += 1) {
+      for (let x = teken.rechts + 1; x <= teken.rechts + Math.round(ia * ver); x += 1) {
         if (kopSjablonen.some((t) => kopScore(t, x, y) >= 0.78)) return true;
       }
       return false;
     };
+    // Of er vlak na een teken een noot met stok staat: iets hogers dan een cijfer, dat boven of onder de balk uitsteekt.
+    const stokErna = (vorm, tekenRechts) => Boolean(vorm) && vorm.links - tekenRechts <= ia * 1.2
+      && vorm.onder - vorm.boven + 1 > ia * 2.5 && vorm.rechts - vorm.links + 1 <= ia * 3 // een boog is lager, en breder
+      && (stapVan(vorm.boven, vorm.links) < -1.2 || stapVan(vorm.onder, vorm.links) > 9.4);
     // Een stukje dat nog onder de sleutel begint en geen voorteken is, hoort bij de sleutel.
     while (i < daarna.length && daarna[i].links <= rechts && !leesTeken(daarna, i, ['kruis', 'mol'], (naam) => plekVan(naam, 0))) i += 1;
     let voorteken = null;
@@ -370,12 +388,26 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
       // Het eerste teken mag iets verder van de sleutel staan (ruim gezette regels).
       if (daarna[i].links - vorigeRechts > ia * (uit.voortekening.tekens.length ? 2 : 3)) break;
       const k = uit.voortekening.tekens.length;
-      const beste = leesTeken(daarna, i, voorteken ? [voorteken] : ['kruis', 'mol'], (naam) => plekVan(naam, k));
+      const namen = voorteken ? [voorteken] : ['kruis', 'mol'];
+      let beste = leesTeken(daarna, i, namen, (naam) => plekVan(naam, k));
+      // In oude drukken staat het eerste teken soms een stap scheef; dat geloven we als het tweede er goed achter staat.
+      if (!beste && !k) {
+        const scheef = leesTeken(daarna, i, namen, (naam) => plekVan(naam, 0), 1.4);
+        const j = scheef && naKruimels(daarna, i + scheef.n, scheef.kader);
+        if (scheef && j < daarna.length && daarna[j].links - scheef.kader.rechts <= ia * 2
+          && leesTeken(daarna, j, [scheef.soort], (naam) => plekVan(naam, 1))) beste = scheef;
+      }
       if (!beste) break;
+      const volgende = naKruimels(daarna, i + beste.n, beste.kader);
       // Zo ver van de sleutel alleen een teken van gewone grootte: het kruis van een voorslag is kleiner.
       if (daarna[i].links - vorigeRechts > ia * 2 && beste.kader.onder - beste.kader.boven + 1 < ia * 2.3) break;
+      // Een eerste teken los van de sleutel met vlak erachter een noot is een voorteken van die noot.
+      if (!k && daarna[i].links - vorigeRechts > ia * 1.3
+        && (stokErna(daarna[volgende], beste.kader.rechts) || nootErna({ stap: beste.plek, rechts: beste.kader.rechts }, 1.2))) {
+        const tweede = leesTeken(daarna, volgende, [beste.soort], (naam) => plekVan(naam, 1));
+        if (!tweede) break;
+      }
       voorteken = beste.soort;
-      const volgende = naKruimels(daarna, i + beste.n, beste.kader);
       uit.voortekening.tekens.push({ soort: beste.soort, stap: beste.plek, links: beste.kader.links, rechts: beste.kader.rechts, delen: volgende - i });
       vorigeRechts = beste.kader.rechts;
       i = volgende;
@@ -430,7 +462,7 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     // of null. Midden in de regel (`streng`) moet elk cijfer duidelijker lijken: een hele noot met tremolostreepjes eronder lijkt
     // anders op twee cijfers boven elkaar, en een verkeerde wissel geldt voor alle maten erna.
     const isHaakje = (v) => v.onder - v.boven + 1 >= ia * 3 && v.rechts - v.links + 1 >= ia * 0.45 && v.rechts - v.links + 1 <= ia * 1.3;
-    const leesMaatsoort = (lijst, start, vorige, streng = false) => {
+    const leesMaatsoort = (lijst, start, vorige, streng = false, eenZeker = false) => {
     let maatsoort = null;
     const begin = lijst[start];
     if (begin && begin.links - vorige <= ia * (streng ? 2.5 : 3)) {
@@ -560,10 +592,10 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         }
         // Niet zeker: alleen als boven en onder iets op een cijfer lijkt (opties hebben minstens 0,7) en de groep weinig op een
         // nootkop lijkt (een akkoord met een stok, of een hele noot met tremolostreepjes eronder, lijkt anders op twee cijfers
-        // boven elkaar). Lijken beide cijfers duidelijk (0,8), dan mag de groep iets meer op een kop lijken. (Op een scan van
+        // boven elkaar). Lijken beide cijfers duidelijk (0,8), dan mag de groep iets meer op een kop lijken; is de noemer zeker en het andere cijfer duidelijk, dan telt de kop niet (vette cijfers). (Op een scan van
         // 300 dpi scoren echte cijfers soms onder 0,8.)
         const duidelijk = teller.opties[0]?.score >= 0.8 && noemer.opties[0]?.score >= 0.8;
-        if (!streng && teller.opties.length && noemer.opties.length && !kopIn(g, gb, go, duidelijk ? 0.8 : 0.75)) {
+        if (!streng && teller.opties.length && noemer.opties.length && (!eenZeker || teller.n || noemer.n) && ((noemer.n && duidelijk) || !kopIn(g, gb, go, duidelijk ? 0.8 : 0.75))) {
           return { maatsoort: null, opties: combinaties(), rechts: haakje?.rechts ?? g.rechts };
         }
       } else if (groep.length <= 5 && breed >= 1.1 && breed <= 2.2 && Math.abs((gb + go) / 2 - 4) <= 0.8 && go - gb >= 3 && go - gb <= 7) {
@@ -595,9 +627,9 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
     }
     // Zit de sleutel vast aan de streep voor de balk, dan is de eerste losse vorm de maatsoort: die lijkt wat op een C- of
     // F-sleutel. Lezen we op die plek duidelijk een maatsoort, dan is het geen sleutel.
-    if (!gelezen && sleutel && sleutel.soort !== 'G') {
-      const vanaf = bijBalk.filter((v) => v.links >= sleutel.links).sort((p, q) => p.links - q.links);
-      const hier = leesMaatsoort(vanaf, 0, sleutel.links);
+    if (!gelezen && gevondenSleutel && gevondenSleutel.soort !== 'G') {
+      const vanaf = bijBalk.filter((v) => v.links >= gevondenSleutel.links).sort((p, q) => p.links - q.links);
+      const hier = leesMaatsoort(vanaf, 0, gevondenSleutel.links);
       if (hier?.maatsoort) {
         uit.sleutel = null;
         uit.voortekening = { aantal: 0, tekens: [] };
@@ -650,8 +682,9 @@ export function leesBalkkoppen(kaal, raster, schaal, { zw = null, gevonden = nul
         return v.links > streep.rechts && v.links <= streep.rechts + ia * 14 && v.onder >= yOp(0.5, x) && v.boven <= yOp(7.5, x);
       }).sort((p, q) => p.links - q.links);
       const toon = sleutel && streep.soort && streep.soort !== 'enkel' ? leesNieuweVoortekening(naStreep, geldend, streep.rechts) : null;
-      // Direct na een nieuwe voortekening is een maatsoort heel gewoon; daar gelden de gewone drempels voor de cijfers.
-      const maat = leesMaatsoort(naStreep, toon?.volgende ?? 0, toon?.rechts ?? streep.rechts, !toon);
+      // Direct na een nieuwe voortekening of een dubbele streep is een maatsoort heel gewoon; daar gelden de gewone drempels.
+      // Na alleen een dubbele streep moet wel een van de cijfers zeker zijn: een ¢ lijkt anders ook op twee cijfers.
+      const maat = leesMaatsoort(naStreep, toon?.volgende ?? 0, toon?.rechts ?? streep.rechts, !toon && (streep.soort ?? 'enkel') === 'enkel', !toon);
       if (!toon && !maat) continue;
       const wissel = { x: streep.rechts, rechts: maat?.rechts ?? toon.rechts };
       if (toon) {
