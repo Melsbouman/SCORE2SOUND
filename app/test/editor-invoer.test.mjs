@@ -134,6 +134,29 @@ test('in de invoerstand voert b een B in en kiezen -, + en = het voorteken', asy
   assert.deepEqual(noten().map((n) => [n.toonhoogte.stap, n.toonhoogte.alter]), [['B', 0], ['E', -1], ['F', 1], ['G', 0]]);
 });
 
+test('Ctrl+Z en Ctrl+Y gaan in de invoerstand over de hele geschiedenis', async () => {
+  const { tik, ctrl, noten } = await opstelling();
+  // Sluiten en opnieuw openen: dat zijn twee sessies.
+  tik('n', 'c', 'd', 'n', 'n');
+  ctrl('z');
+  ctrl('z');
+  assert.equal(noten().length, 0);
+  ctrl('y');
+  ctrl('y');
+  assert.equal(noten().length, 2);
+  // De cursor stond na de herstelde noten; de volgende komt erachter.
+  tik('e');
+  assert.deepEqual(noten().map((n) => n.start), [0, 480, 960]);
+});
+
+test('Backspace haalt de laatste noot weg en zet de cursor terug', async () => {
+  const { tik, noten } = await opstelling();
+  tik('n', 'c', 'd', 's', 'Backspace');
+  assert.equal(noten().length, 1);
+  tik('e');
+  assert.deepEqual(noten().map((n) => n.start), [0, 480]);
+});
+
 test('duurcijfers betekenen op een gekozen noot hetzelfde als bij het invoeren', async () => {
   const invoer = await opstelling();
   invoer.tik('n', '4', 'c');
@@ -146,6 +169,9 @@ test('duurcijfers betekenen op een gekozen noot hetzelfde als bij het invoeren',
 });
 
 test('s zet staccato, Shift+S splitst', async () => {
+  const invoer = await opstelling();
+  invoer.tik('n', 'c', 's');
+  assert.deepEqual(invoer.noten()[0].articulaties, ['staccato']);
   const keuze = await opstelling([[noot(0, 'C'), rust(480, 1440)]]);
   keuze.kies(0);
   keuze.tik('s');
@@ -153,6 +179,28 @@ test('s zet staccato, Shift+S splitst', async () => {
   keuze.kies(0);
   keuze.toets('S', { shiftKey: true });
   assert.equal(keuze.noten().length, 2);
+});
+
+test('punt- en voortekenknoppen gelden in de invoerstand voor de volgende noot', async () => {
+  const { tik, klik, noten } = await opstelling();
+  tik('n');
+  klik('Punt (.)');
+  klik('Kruis (+)');
+  tik('f');
+  assert.deepEqual([noten()[0].duur, noten()[0].toonhoogte.alter], [720, 1]);
+  klik('Halve noot (4)');
+  tik('g');
+  assert.equal(noten()[1].duur, 960);
+});
+
+test('rust met spatie in een triool laat geen noot staan en de cursor loopt door', async () => {
+  const { tik, maat, noten } = await opstelling();
+  tik('n', 'c', 't', ' ', 'e', 'f');
+  assert.deepEqual(maat().slice(0, 4).map((e) => [e.soort, e.start]), [
+    ['noot', 0], ['rust', 160], ['noot', 320], ['noot', 480],
+  ]);
+  assert.deepEqual(maat().slice(0, 3).map((e) => e.duur), [160, 160, 160]);
+  assert.equal(noten().length, 3);
 });
 
 test('de punt op een triool geeft een melding', async () => {
@@ -210,4 +258,13 @@ test('de legatoknop en l maken een legatoboog, de boogknop heet Overbinding', as
   tik('l');
   assert.equal(noten()[0].legato.begin, true);
   assert.equal(noten()[0].overbinding.begin, false);
+});
+
+test('n begint bij de gekozen noot als er geen maat gekozen is', async () => {
+  const { app, tik, kies, noten } = await opstelling();
+  tik('n', '4', 'c', 'd', 'Escape');
+  app.meld('kies-maat', { maat: null });
+  kies(1);
+  tik('n', '4', 'e');
+  assert.deepEqual(noten().map((noot) => noot.toonhoogte.stap), ['C', 'E']);
 });
