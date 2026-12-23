@@ -20,7 +20,7 @@ const RUSTEN = ['rust-kwart', 'rust-8', 'rust-16'];
 
 // Kruis of herstel zien we aan de twee stokken: bij een herstel begint de rechter lager en loopt hij verder door, bij een
 // kruis staat hij juist wat hoger. null als er geen twee stokken te zien zijn.
-function kruisOfHerstel(isZwart, kader) {
+export function kruisOfHerstel(isZwart, kader) {
   const h = kader.onder - kader.boven + 1;
   const stokken = [];
   let vorige = -2;
