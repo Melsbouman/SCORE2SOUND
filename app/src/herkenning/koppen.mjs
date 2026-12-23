@@ -325,6 +325,18 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
           const langeStok = (links, yy, kopBreedte) => doorlopend(links + kopBreedte - 1, yy - ia, yy - ia * 3) || doorlopend(links, yy + ia, yy + ia * 3);
           // Een lijn die naast de kop zowel boven als onder doorloopt (maatstreep, herstellingsteken) is geen stok.
           const maatstreepBij = (links, yy, kopBreedte) => [links, links + kopBreedte - 1].some((xx) => doorlopend(xx, yy - ia, yy + ia));
+          // Een maatstreep is ook te herkennen aan zijn lengte: hij loopt van de bovenste tot de onderste balklijn. Zo valt een
+          // fermate of een achtste rust vlak na de streep niet als kop met een stok op.
+          const lijnOp = (i, xx) => balk.lijnen[i].a + balk.lijnen[i].b * xx;
+          const heleMaatstreep = (links) => {
+            const marge = Math.max(2, Math.round(ia * 0.25));
+            for (let xx = links - marge; xx <= links + marge; xx += 1) {
+              let gemist = 0;
+              for (let yb = Math.round(lijnOp(0, xx)); yb <= Math.round(lijnOp(4, xx)); yb += 1) if (![-1, 0, 1].some((dx) => inkt(xx + dx, yb))) gemist += 1;
+              if (gemist <= 1) return true;
+            }
+            return false;
+          };
           // Onder het bovenste cijfer van de maatsoort staat het onderste: veel zwart twee lijnafstanden lager.
           const cijferEronder = (mx, yy) => {
             const half = Math.round(ia * 0.5);
@@ -333,7 +345,7 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
             return donker > (2 * half + 1) ** 2 * 0.25;
           };
           const openMetStok = (links, mx, yy, kopBreedte) => heeftStok(links, yy, kopBreedte) && heeftDunneStok(links, yy, kopBreedte) && langeStok(links, yy, kopBreedte) && gatOpp(mx, yy) >= GAT_MET_STOK && !balkEinde(mx, yy)
-            && !maatstreepBij(links, yy, kopBreedte) && !cijferEronder(mx, yy);
+            && !maatstreepBij(links, yy, kopBreedte) && !heleMaatstreep(links) && !cijferEronder(mx, yy);
           // Past het sjabloon op hoogte yy? (Bij het tweede halve sjabloon moet ook het gewone redelijk passen, of er staat een stok.)
           const past = (yy) => {
             const v = score(t, x, yy);

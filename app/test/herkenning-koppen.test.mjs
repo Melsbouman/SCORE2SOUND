@@ -393,11 +393,11 @@ test('een tweede kop op dezelfde plek, een halve kop opzij en minder dan een sta
 });
 
 // Een dikke, schuine ovaal (handschriftletter) met een lange stok, op stap 5 bij x=400; 'bij' tekent er iets naast of onder.
-function schuineHalve(bij = () => {}) {
+function schuineHalve(bij = () => {}, stap = 5) {
   const { beeld } = bladMetKoppen([{ balk: 0, x: 200, stap: 4, soort: 'zwart' }], {
     extra: ({ beeld: blad, verwacht, lijnafstand: l }) => {
-      const cx = 400;
-      const cy = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * l);
+      const cx = stap === 5 ? 400 : 320;
+      const cy = Math.round(verwacht.balken[0].lijnen[0].a + (stap / 2) * l);
       const hoek = (-45 * Math.PI) / 180;
       for (let y = cy - l; y <= cy + l; y += 1) {
         for (let x = cx - l; x <= cx + l; x += 1) {
@@ -408,7 +408,7 @@ function schuineHalve(bij = () => {}) {
       }
       const rechts = Math.floor(cx + Math.hypot(0.8 * Math.cos(hoek), 0.52 * Math.sin(hoek)) * l);
       const zwart = (x1, x2, y1, y2) => { for (let y = Math.round(y1); y <= y2; y += 1) for (let x = x1; x <= x2; x += 1) blad.pixels[y * blad.breedte + x] = 0; };
-      zwart(rechts - 2, rechts, cy - 3.5 * l, cy);
+      if (stap === 5) zwart(rechts - 2, rechts, cy - 3.5 * l, cy);
       bij({ zwart, cx, cy, rechts, l });
     },
   });
@@ -422,4 +422,10 @@ test('een halve kop met een dikke, schuine rand die alleen op de buitenrand past
 test('zo\'n ovaal is geen kop als de lijn naast de kop boven en onder doorloopt of als er het onderste cijfer van de maatsoort onder staat', () => {
   assert.ok(schuineHalve(({ zwart, cx, cy, rechts, l }) => zwart(2 * cx - rechts, 2 * cx - rechts + 2, cy - 1.1 * l, cy + 1.1 * l)).every(([, soort]) => soort !== 'half'));
   assert.ok(schuineHalve(({ zwart, cx, cy, l }) => zwart(cx - Math.round(l / 2), cx + Math.round(l / 2), cy + 1.5 * l, cy + 2.5 * l)).every(([, soort]) => soort !== 'half'));
+});
+
+test('een lijn van de bovenste tot de onderste balklijn is een maatstreep en geen stok omlaag', () => {
+  const stokTot = (einde) => schuineHalve(({ zwart, cx, cy, rechts, l }) => zwart(2 * cx - rechts, 2 * cx - rechts + 2, cy - 0.5 * l, cy + einde * l), 1);
+  assert.ok(stokTot(3).some(([, soort]) => soort === 'half'));
+  assert.ok(stokTot(3.5).every(([, soort]) => soort !== 'half'));
 });
