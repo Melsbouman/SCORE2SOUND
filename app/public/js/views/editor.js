@@ -549,6 +549,18 @@ export function start(app) {
     });
   }
 
+  // Met maar één partij valt er niets te wisselen: de pijl verandert dan de laatst ingevoerde noot.
+  function verschuifLaatsteInvoerHalvetoon(richting) {
+    const laatste = laatsteInvoerNoot();
+    if (!laatste) return;
+    invoerStap(() => {
+      const nieuw = verschuifHalvetoon(app.stand.partituur, laatste.id, richting);
+      if (!pasZonderDubbele(nieuw)) return;
+      laatste.noot.toonhoogte = { ...zoekElement(nieuw, laatste.id).toonhoogte };
+      vorigeInvoerToon = laatste.noot.toonhoogte;
+    });
+  }
+
   function zetStaccatoBijLaatsteInvoer() {
     const laatste = laatsteInvoerNoot();
     if (!laatste) return;
@@ -660,8 +672,30 @@ export function start(app) {
   function partijVanKeuze() {
     const partijen = app.stand.partituur.partijen;
     const id = invoermodus ? invoerPartijId : gekozenPartijId;
-    return partijen.find((item) => item.id === id && item.maten[gekozenMaat])
-      ?? partijen.find((item) => item.maten[gekozenMaat]);
+    const maat = maatKeuze()?.van;
+    return partijen.find((item) => item.id === id && item.maten[maat])
+      ?? partijen.find((item) => item.maten[maat]);
+  }
+
+  // De maatknoppen werken op de gekozen maten, of anders op de maat(en) van de gekozen noten.
+  function maatKeuze() {
+    if (gekozenMaat !== null) return { van: gekozenMaat, tot: gekozenTot };
+    if (invoermodus) return null;
+    const nummers = gekozenIds.map((id) => leesId(id)?.maatIndex).filter(Number.isInteger);
+    if (!nummers.length) return null;
+    const van = Math.min(...nummers);
+    const tot = Math.max(...nummers);
+    return { van, tot: tot === van ? null : tot };
+  }
+
+  // Een maatknop bij een gekozen noot kiest eerst de maat van die noot.
+  function naarMaat() {
+    if (gekozenMaat !== null) return;
+    const keuze = maatKeuze();
+    if (!keuze) return;
+    const partijId = gekozenPartijId;
+    app.meld('kies-noot', { id: null });
+    app.meld('kies-maat', { maat: keuze.van, tot: keuze.tot, partijId });
   }
 
   function onthoudGekozenMaten() {
@@ -671,19 +705,42 @@ export function start(app) {
       partijId: partij.id,
       van: gekozenMaat,
       tot: gekozenTot ?? gekozenMaat,
+      // Een momentopname: plakken blijft werken na knippen, wijzigen of een maat invoegen.
+      bron: app.stand.partituur,
     };
+    // Het laatst gekopieerde wint: een eerder gekopieerde notenreeks vervalt.
+    app.meld('maten-gekopieerd');
     teken();
   }
 
+  function knipGekozenMaten() {
+    const partij = partijVanKeuze();
+    if (!partij) return;
+    const van = gekozenMaat;
+    const tot = gekozenTot ?? gekozenMaat;
+    onthoudGekozenMaten();
+    pas(leegMaten(app.stand.partituur, van, tot, partij.id));
+    statusBalk.textContent = van === tot ? `Maat ${van + 1} geknipt.` : `Maat ${van + 1} tot ${tot + 1} geknipt.`;
+  }
+
   function plakGekopieerdeReeks() {
-    pas(plakMaten(
-      app.stand.partituur,
-      gekopieerdeReeks.partijId,
-      gekopieerdeReeks.van,
-      gekopieerdeReeks.tot,
-      gekozenMaat,
-      partijVanKeuze()?.id,
-    ));
+    let nieuw;
+    try {
+      nieuw = plakMaten(
+        app.stand.partituur,
+        gekopieerdeReeks.partijId,
+        gekopieerdeReeks.van,
+        gekopieerdeReeks.tot,
+        gekozenMaat,
+        partijVanKeuze()?.id,
+        gekopieerdeReeks.bron,
+      );
+    } catch (fout) {
+      if (!(fout instanceof Error)) throw fout;
+      statusBalk.textContent = fout.message;
+      return;
+    }
+    pas(nieuw);
   }
 
   function maakRustAlle(partituur, ids) {
@@ -1031,7 +1088,8 @@ export function start(app) {
     groep([
       maakKnop('Goedkeuren', PICTOGRAMMEN.goedkeuren, () => pasAlle((partituur, id) => keurGoed(partituur, id)), !heeftKeuze),
     ]);
-    if (gekozenMaat !== null) {
+    const maatNr = maatKeuze()?.van ?? null;
+    if (maatNr !== null) {
       const knop = document.createElement('button');
       knop.type = 'button';
       knop.className = 'knop editor__knop';
@@ -1046,6 +1104,8 @@ export function start(app) {
       });
       const kopieerKnop = maakTekstKnop('Kopieer maat', onthoudGekozenMaten);
       kopieerKnop.setAttribute('aria-label', 'Onthoud de gekozen maten om te plakken');
+      const knipKnop = maakTekstKnop('Knip maat', knipGekozenMaten);
+      knipKnop.setAttribute('aria-label', 'Knip de gekozen maten');
       const leegmaakKnop = maakTekstKnop('Maten leegmaken', () => {
         pas(leegMaten(app.stand.partituur, gekozenMaat, gekozenTot ?? gekozenMaat));
       });
@@ -1063,13 +1123,13 @@ export function start(app) {
         if (geraakt && !window.confirm(`Maatduur herstellen haalt ${geraakt === 1 ? '1 noot weg of kort die in' : `${geraakt} noten weg of kort ze in`}. Doorgaan? Ongedaan maken kan.`)) return;
         pas(nieuw);
       });
-      const maatGroep = [knop, kopieerKnop, leegmaakKnop, herstelKnop];
+      const maatGroep = [knop, kopieerKnop, knipKnop, leegmaakKnop, herstelKnop];
       if (gekopieerdeReeks !== null) {
         const plakKnop = maakTekstKnop('Plak op deze maat', plakGekopieerdeReeks);
         plakKnop.setAttribute('aria-label', 'Plak de gekopieerde maten op de gekozen maat');
         maatGroep.push(plakKnop);
       }
-      const bronMaat = partijVanKeuze()?.maten[gekozenMaat];
+      const bronMaat = partijVanKeuze()?.maten[maatNr];
       const maatsoortMenu = document.createElement('select');
       maatsoortMenu.className = 'knop editor__knop';
       maatsoortMenu.setAttribute('aria-label', 'Maatsoort vanaf de gekozen maat');
@@ -1141,7 +1201,7 @@ export function start(app) {
         }
       });
       maatGroep.push(maatsoortMenu);
-      if (aantalNietPassend(app.stand.partituur, gekozenMaat)) {
+      if (aantalNietPassend(app.stand.partituur, maatNr)) {
         const herverdeelKnop = maakTekstKnop('Noten herverdelen', () => {
           try {
             pas(herverdeelMaten(app.stand.partituur, gekozenMaat));
@@ -1168,7 +1228,7 @@ export function start(app) {
         sleutelMenu.append(optie);
       }
       const bronPartij = partijVanKeuze();
-      const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, gekozenMaat) : null;
+      const huidigeSleutel = bronPartij ? geldendeSleutel(bronPartij, maatNr) : null;
       sleutelMenu.value = `${huidigeSleutel?.teken ?? 'G'}/${huidigeSleutel?.lijn ?? 2}`;
       sleutelMenu.disabled = !bronPartij;
       sleutelMenu.addEventListener('change', () => {
@@ -1242,7 +1302,11 @@ export function start(app) {
         gekozenIds = [];
         pas(nieuw);
         app.meld('kies-maat', { maat: volgendeMaat });
-      }, !app.stand.partituur.partijen.some((partij) => partij.maten.some((maat) => maat.index === gekozenMaat))));
+      }, !app.stand.partituur.partijen.some((partij) => partij.maten.some((maat) => maat.index === maatNr))));
+      // Bij een gekozen noot kiest een maatknop eerst de maat (capture: vóór de actie zelf).
+      for (const onderdeel of gekozenMaat === null ? maatGroep : []) {
+        onderdeel.addEventListener(onderdeel.tagName === 'SELECT' ? 'change' : 'click', naarMaat, true);
+      }
       groep(maatGroep);
     }
     groep([
@@ -1479,8 +1543,11 @@ export function start(app) {
       else if (toets === 'Backspace' || toets === 'Delete') verwijderLaatsteInvoer();
       else if (toets === 'ArrowLeft') verplaatsInvoercursor(-1);
       else if (toets === 'ArrowRight') verplaatsInvoercursor(1);
-      else if (toets === 'ArrowUp') verplaatsInvoercursorNaarPartij(-1);
-      else if (toets === 'ArrowDown') verplaatsInvoercursorNaarPartij(1);
+      else if (toets === 'ArrowUp' || toets === 'ArrowDown') {
+        const richting = toets === 'ArrowUp' ? 1 : -1;
+        if (app.stand.partituur.partijen.length === 1) verschuifLaatsteInvoerHalvetoon(richting);
+        else verplaatsInvoercursorNaarPartij(-richting);
+      }
       else if (toets === 'Enter') openNootOnderInvoercursor();
       else if (['a', 'b', 'c', 'd', 'e', 'f', 'g'].includes(toets.toLowerCase())) {
         if (gebeurtenis.shiftKey) voerAkkoordNootIn(toets.toUpperCase());
@@ -1512,10 +1579,25 @@ export function start(app) {
       onthoudGekozenMaten();
       return;
     }
+    if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'x' && gekozenMaat !== null) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      knipGekozenMaten();
+      return;
+    }
     if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'v'
       && gekozenMaat !== null && gekopieerdeReeks !== null) {
       gebeurtenis.preventDefault();
       gebeurtenis.stopImmediatePropagation();
+      plakGekopieerdeReeks();
+      return;
+    }
+    // Na maten kopiëren plakt Ctrl+V ook op een gekozen rust of noot, in de maat daarvan.
+    if ((gebeurtenis.ctrlKey || gebeurtenis.metaKey) && toets.toLowerCase() === 'v'
+      && gekozenMaat === null && gekopieerdeReeks !== null && gekozenIds.length > 0) {
+      gebeurtenis.preventDefault();
+      gebeurtenis.stopImmediatePropagation();
+      naarMaat();
       plakGekopieerdeReeks();
       return;
     }
@@ -1682,7 +1764,7 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "knip maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
@@ -1699,6 +1781,7 @@ const KNOP_LABEL = {
   "maatduur herstellen": ["Maatduur", "rotate-ccw"],
   "maat verwijderen": ["Maat wissen", "trash-2"],
   "kopieer maat": ["Kopieer", "copy"],
+  "knip maat": ["Knip", "scissors"],
   "maten leegmaken": ["Leegmaken", "eraser"],
   "herhaling begin": ["Begin", "repeat"],
   "herhaling eind": ["Eind", "repeat"],

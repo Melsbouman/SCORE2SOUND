@@ -37,8 +37,9 @@ const isMeermaatsrust = (maat) => maat.verborgen || maat.maatrust > 1;
 
 // Vervangt de inhoud van de maten vanaf doelIndex door die van vanIndex tot en met totIndex, desnoods in een andere partij.
 // Er komen geen maten bij: wat voorbij het eind valt, vervalt. Maatsoort, toonsoort en sleutels van het doel blijven staan.
-export function plakMaten(partituur, partijId, vanIndex, totIndex, doelIndex, doelPartijId = partijId) {
-  const partij = partituur.partijen.find((item) => item.id === partijId);
+export function plakMaten(partituur, partijId, vanIndex, totIndex, doelIndex, doelPartijId = partijId, bronPartituur = partituur) {
+  // Na knippen staat de inhoud alleen nog in de bewaarde partituur.
+  const partij = bronPartituur.partijen.find((item) => item.id === partijId);
   const doel = partituur.partijen.find((item) => item.id === doelPartijId);
   if (!partij || !doel
     || !Number.isInteger(vanIndex) || !Number.isInteger(totIndex) || !Number.isInteger(doelIndex)

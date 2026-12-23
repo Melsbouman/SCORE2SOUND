@@ -1,6 +1,7 @@
 import { controleerMaatduur } from '/src/controle/maatduur.mjs';
 import { opslag } from '../projectopslag.js';
 import { startProjectGeheugen } from '../projectgeheugen.js';
+import { startAutobewaren } from '../autobewaren.js';
 
 const nietBereikbaar = 'De server is niet bereikbaar. Probeer het opnieuw.';
 const sorteringSleutel = 'score2sound-projecten-sortering';
@@ -26,9 +27,6 @@ export function start(app) {
   const legeMappen = new Set();
   const verwijderTimers = new Map();
   const verwijderBevestigingen = new Set();
-  let laatstBewaardePartituur = app.stand.project
-    ? JSON.stringify(app.stand.partituur)
-    : null;
 
   function tekenBibliotheekMappen() {
     if (!bibliotheekMappen || projecten === null) return;
@@ -87,38 +85,41 @@ export function start(app) {
         month: 'short'
       });
       link.append(datum);
-      link.addEventListener('click', async (gebeurtenis) => {
+      link.addEventListener('click', (gebeurtenis) => {
         gebeurtenis.preventDefault();
-        try {
-          const geopend = await opslag.open(project.id);
-          laatstBewaardePartituur = JSON.stringify(geopend.partituur);
-          app.zet({
-            partituur: geopend.partituur,
-            meldingen: controleerMaatduur(geopend.partituur),
-            project: { id: geopend.id, naam: geopend.naam },
-            versies: geopend.versies ?? []
-          });
-          window.location.hash = 'weergave';
-        } catch (fout) {
-          status = fout.message || nietBereikbaar;
-          teken();
-        }
+        openStuk(project.id);
       });
       recenteProjecten.append(link);
     }
   }
 
+  async function openStuk(id) {
+    try {
+      const geopend = await opslag.open(id);
+      app.zet({
+        partituur: geopend.partituur,
+        meldingen: controleerMaatduur(geopend.partituur),
+        project: { id: geopend.id, naam: geopend.naam },
+        versies: geopend.versies ?? []
+      });
+      window.location.hash = 'weergave';
+    } catch (fout) {
+      status = fout.message || nietBereikbaar;
+      teken();
+    }
+  }
+
   async function bewaar(naam) {
     const partituur = app.stand.partituur;
-    const partituurJson = JSON.stringify(partituur);
+    const vorigId = app.stand.project?.id;
     const project = await opslag.bewaar({
-      id: app.stand.project?.id,
+      id: vorigId,
       naam,
       partituur,
       versies: app.stand.versies
     });
-    laatstBewaardePartituur = partituurJson;
-    app.zet({ project: { id: project.id, naam: project.naam } });
+    // Is er intussen een ander stuk geopend, dan blijft dat het huidige project.
+    if (app.stand.project?.id === vorigId) app.zet({ project: { id: project.id, naam: project.naam } });
     return project;
   }
 
@@ -187,7 +188,8 @@ export function start(app) {
     const hernoemen = document.createElement('button');
     const verwijderen = document.createElement('button');
     menu.className = 'bib-menu';
-    samenvatting.textContent = 'Menu';
+    samenvatting.textContent = '⋯';
+    samenvatting.setAttribute('aria-label', `Menu voor ${project.naam}`);
     inhoud.setAttribute('role', 'menu');
     mapLabel.textContent = 'Verplaats naar map';
     for (const [waarde, tekst] of [
@@ -282,7 +284,7 @@ export function start(app) {
       verwijderTimers.delete(project.id);
       verwijderBevestigingen.delete(project.id);
       try {
-        await opslag.verwijder(project.id);
+        await verwijderMetOrigineel(opslag, originelen, project.id);
         projecten = projecten.filter(item => item.id !== project.id);
         status = `Verwijderd: ${project.naam}`;
         if (app.stand.project?.id === project.id) app.zet({ project: null });
@@ -323,6 +325,7 @@ export function start(app) {
     nieuwLink.href = '#nieuw';
     nieuwLink.className = 'knop knop--hoofd';
     nieuwLink.textContent = 'Nieuw stuk';
+    bibliotheekKop.className = 'bib-kop';
     bibliotheekKop.append(zoeken, nieuwLink);
     vlak.append(bibliotheekKop);
 
@@ -348,11 +351,14 @@ export function start(app) {
         recenteRij.className = 'bib-rij';
         for (const project of recent) {
           const kaart = document.createElement('article');
-          const titel = document.createElement('strong');
+          const titel = document.createElement('button');
           const datum = document.createElement('time');
           const labels = document.createElement('div');
           kaart.className = 'bib-kaart';
+          titel.type = 'button';
+          titel.className = 'bib-kaart__titel';
           titel.textContent = project.naam;
+          titel.addEventListener('click', () => openStuk(project.id));
           datum.dateTime = project.bijgewerkt;
           datum.textContent = new Date(project.bijgewerkt).toLocaleDateString('nl-NL', {
             day: 'numeric',
@@ -401,7 +407,7 @@ export function start(app) {
       }
       const nieuweMap = document.createElement('button');
       nieuweMap.type = 'button';
-      nieuweMap.className = 'bib-map';
+      nieuweMap.className = 'bib-map bib-map--nieuw';
       nieuweMap.textContent = 'Nieuwe map';
       nieuweMap.addEventListener('click', () => vraagMapNaam(naam => {
         legeMappen.add(naam);
@@ -521,6 +527,14 @@ export function start(app) {
         leeg.append(legeKop, uitleg, acties);
         vlak.append(leeg);
       } else {
+        const lijstKop = document.createElement('div');
+        lijstKop.className = 'bib-lijstkop';
+        if (!actieveMap) {
+          const alleKop = document.createElement('h3');
+          alleKop.textContent = 'Alle stukken';
+          lijstKop.append(alleKop);
+        }
+        vlak.append(lijstKop);
         if (projecten.length > 3) {
           const sorteer = document.createElement('select');
           sorteer.setAttribute('aria-label', 'Sorteren');
@@ -543,7 +557,7 @@ export function start(app) {
             }
             teken();
           });
-          vlak.append(sorteer);
+          lijstKop.append(sorteer);
         }
 
         const lijst = document.createElement('div');
@@ -568,7 +582,6 @@ export function start(app) {
           knop.addEventListener('click', async () => {
             try {
               const geopend = await opslag.open(project.id);
-              laatstBewaardePartituur = JSON.stringify(geopend.partituur);
               app.zet({
                 partituur: geopend.partituur,
                 meldingen: controleerMaatduur(geopend.partituur),
@@ -601,20 +614,17 @@ export function start(app) {
 
   teken();
   startProjectGeheugen(app, { opslag, kast: window.localStorage, adres: window.location });
-  setInterval(async () => {
-    if (!app.stand.project || !app.stand.partituur) return;
-    if (JSON.stringify(app.stand.partituur) === laatstBewaardePartituur) return;
-
-    try {
-      await bewaar(app.stand.project.naam);
+  startAutobewaren(app, {
+    pagina: globalThis.document,
+    bewaar: async (naam) => {
+      await bewaar(naam);
       status = `Automatisch bewaard om ${new Date().toLocaleTimeString('nl-NL', {
         hour: '2-digit',
         minute: '2-digit'
       })}`;
       teken();
-    } catch {
-    }
-  }, 120000);
+    },
+  });
   app.op('partituur', teken);
   app.op('project', teken);
   app.op('bewaar-project', async ({ naam }) => {
@@ -631,4 +641,6 @@ export function start(app) {
   laadProjecten();
 }
 import { miniatuurSvg } from '../miniatuur.js';
+import { verwijderMetOrigineel } from '/src/project/originelen.mjs';
+import { originelen } from '../originelen.js';
 
