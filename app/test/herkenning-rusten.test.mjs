@@ -5,7 +5,7 @@ import { meetSchaal } from '../src/herkenning/schaal.mjs';
 import { vindBalken } from '../src/herkenning/raster.mjs';
 import { verwijderLijnen } from '../src/herkenning/vormen.mjs';
 import { zoekNootkoppen } from '../src/herkenning/koppen.mjs';
-import { zoekRusten } from '../src/herkenning/rusten.mjs';
+import { zoekRusten, zonderKoppenOpRusten, zoekOudeKwarten } from '../src/herkenning/rusten.mjs';
 import { bepaalDuren } from '../src/herkenning/duren.mjs';
 import { sjabloon } from '../src/herkenning/sjablonen.mjs';
 import { maakBlad } from './hulp/blad.mjs';
@@ -202,7 +202,7 @@ test('rusten: blokjes van vier en twee maten met een hele rust zijn samen één 
 });
 
 // Een lege balk met een g-sleutel, waarop de test zelf tekent.
-function eigenBalk(teken, strepen = []) {
+function eigenBalk(teken, strepen = [], opRusten = false) {
   const { beeld, verwacht } = maakBlad({ balken: 1, koppen: false, maatstrepen: false, lijnafstand: ia });
   const lijn0 = verwacht.balken[0].lijnen[0].a;
   const yOp = (stap) => Math.round(lijn0 + (stap * ia) / 2);
@@ -218,7 +218,8 @@ function eigenBalk(teken, strepen = []) {
   const schaal = meetSchaal(zw);
   const raster = vindBalken(zw, schaal);
   const kaal = verwijderLijnen(zw, raster, schaal);
-  const koppen = zoekNootkoppen(kaal, raster, schaal);
+  const gevonden = zoekNootkoppen(kaal, raster, schaal);
+  const koppen = opRusten ? zonderKoppenOpRusten(kaal, raster, schaal, gevonden) : gevonden;
   return zoekRusten(kaal, raster, schaal, { koppen, strepen: [strepen] })[0];
 }
 
@@ -299,4 +300,55 @@ test('rusten: na de laatste maatstreep, vlak voor het eind van de balk, staat ge
 test('rusten: de smalle haal van een herstellingsteken is geen meermaatsrust', () => {
   const rusten = eigenBalk(({ yOp, vlak }) => vlak(400, 406, yOp(2), yOp(6)));
   assert.deepEqual(rusten.filter((rust) => rust.soort === 'meermaats'), []);
+});
+
+// De kwartrust van een oude druk: een dunne steel, daaronder een dikke buik, een taille en een voetje.
+function oudeKwart({ yOp, vlak }) {
+  const boven = yOp(0);
+  const breedtes = [[0, 26, 8, 8], [26, 44, 20, 20], [44, 52, 10, 10], [52, 62, 14, 14], [62, 66, 6, 6]];
+  for (const [van, tot, b] of breedtes) for (let y = van; y < tot; y += 1) vlak(400 + Math.round((20 - b) / 2), 400 + Math.round((20 - b) / 2) + b - 1, boven + y, boven + y);
+}
+
+test('rusten: de kwartrust van een oude druk wordt aan zijn vorm herkend', () => {
+  const rusten = eigenBalk(oudeKwart, [], true); // op de buik past een kop; die valt eerst weg
+  assert.deepEqual(rusten.map((rust) => rust.soort), ['kwart']);
+});
+
+test('rusten: een blokje met vlak rechts een achtste rust is het bolletje ervan, geen rust van twee maten', () => {
+  const rusten = eigenBalk(({ yOp, vlak, stempel }) => {
+    vlak(388, 397, yOp(2), yOp(4)); // het bolletje, als blokje
+    stempel('rust-8', 400, yOp(4));
+  });
+  assert.deepEqual(rusten.map((rust) => rust.soort), ['8']);
+});
+
+// Een vlag aan een stok heeft ook een dunne top en een dikke buik, maar loopt onderaan lang dun door; een stok met de kop
+// onderaan heeft juist een lange dunne top. Geen van beide is een kwartrust.
+test('rusten: een stok met een vlag of met de kop onderaan is geen kwartrust van een oude druk', () => {
+  const zoek = (van, tot) => {
+    const labels = new Int32Array(40 * 66);
+    for (let y = 0; y < 66; y += 1) for (let x = 0; x < 40; x += 1) {
+      if ((x >= 18 && x <= 20) || (y >= van && y < tot && x >= 8 && x < 28)) labels[y * 40 + x] = 1;
+    }
+    const vorm = { id: 1, links: 8, rechts: 27, boven: 0, onder: 65 };
+    return zoekOudeKwarten([vorm], labels, 40, { lijnen: [{ a: 0, b: 0 }] }, ia);
+  };
+  assert.equal(zoek(22, 36).length, 0); // vlag
+  assert.equal(zoek(42, 62).length, 0); // kop onderaan
+});
+
+// Een akkoord met een gebroken stok lijkt op zo'n rust, maar is over de halve hoogte breed en heeft de stok erboven.
+// Een teken boven een echte rust telt niet.
+test('rusten: koppen boven elkaar met een stok erboven zijn geen kwartrust van een oude druk', () => {
+  const zoek = (breedtes, stok) => {
+    const labels = new Int32Array(40 * 130);
+    for (const [van, tot, b] of breedtes) for (let y = van; y < tot; y += 1) for (let x = 10; x < 10 + b; x += 1) labels[(60 + y) * 40 + x] = 1;
+    if (stok) for (let y = 20; y < 52; y += 1) for (let x = 10; x < 18; x += 1) labels[y * 40 + x] = 2;
+    const vorm = { id: 1, links: 10, rechts: 29, boven: 60, onder: 125 };
+    return zoekOudeKwarten([vorm], labels, 40, { lijnen: [{ a: 60, b: 0 }] }, ia).length;
+  };
+  const rust = [[0, 26, 8], [26, 44, 20], [44, 52, 10], [52, 62, 14], [62, 66, 6]];
+  const akkoord = [[0, 11, 3], [11, 29, 18], [29, 31, 12], [31, 56, 18], [56, 58, 11], [58, 66, 18]];
+  assert.equal(zoek(rust, true), 1);
+  assert.equal(zoek(akkoord, true), 0);
 });

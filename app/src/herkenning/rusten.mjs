@@ -90,6 +90,62 @@ export function zoekAchtsten(vormen, labels, breedte, balk, ia) {
   return uit;
 }
 
+// Kwartrusten van een oude druk (een dunne steel vanaf de bovenste lijn, een dikke ruit in het midden, onderaan weer smal met
+// een voetje) lijken niet op het sjabloon uit Bravura; we herkennen ze aan het profiel: per rij één aaneengesloten stuk, boven
+// dun, het breedst in het midden en daaronder weer veel smaller. Een kruis, mol of herstellingsteken heeft rijen met twee
+// stukken, een noot zonder herkende kop heeft geen smalle plek onder het breedste stuk. Uitkomst zoals zoekAchtsten.
+export function zoekOudeKwarten(vormen, labels, breedte, balk, ia) {
+  const uit = [];
+  const stapOp = (y, x) => (y - balk.lijnen[0].a - balk.lijnen[0].b * x) / (ia / 2);
+  for (const vorm of vormen) {
+    const x = (vorm.links + vorm.rechts) / 2;
+    const h = vorm.onder - vorm.boven + 1;
+    const top = stapOp(vorm.boven, x);
+    const voet = stapOp(vorm.onder, x);
+    if (top < -0.8 || top > 0.8 || voet < 5.2 || voet > 7.8 || h < ia * 2.8 || h > ia * 4.3
+      || vorm.rechts - vorm.links + 1 > ia * 1.6) continue;
+    const rijen = [];
+    let gedeeld = 0;
+    for (let y = vorm.boven; y <= vorm.onder; y += 1) {
+      let van = -1;
+      let tot = -1;
+      let n = 0;
+      for (let px = vorm.links; px <= vorm.rechts; px += 1) {
+        if (labels[y * breedte + px] !== vorm.id) continue;
+        if (van < 0) van = px;
+        tot = px;
+        n += 1;
+      }
+      // Een los rafeltje telt niet als tweede stuk; een wit gat van een paar pixels wel.
+      if (van >= 0 && tot - van + 1 - n > ia * 0.12) gedeeld += 1;
+      rijen.push(n);
+    }
+    if (gedeeld > h * 0.12) continue;
+    const boven = rijen.slice(0, Math.round(h * 0.25)).sort((p, q) => p - q);
+    const steel = boven[Math.floor(boven.length / 2)];
+    const breedst = Math.max(...rijen.slice(Math.round(h * 0.3), Math.round(h * 0.72)));
+    if (steel > ia * 0.55 || breedst < ia * 0.6 || breedst < steel * 1.6) continue;
+    const midden = rijen.indexOf(breedst, Math.round(h * 0.3));
+    if (Math.min(...rijen.slice(midden, Math.round(h * 0.92))) > breedst * 0.75) continue;
+    // Een lange dunne steel boven (een noot met de kop onderaan) of onder (een vlag aan een stok) is geen rust.
+    const dun = (lijst) => lijst.findIndex((n) => n > ia * 0.35) / h;
+    if (dun(rijen) > 0.4 || dun([...rijen].reverse()) > 0.2) continue;
+    // Koppen boven elkaar (een akkoord waarvan de stok gebroken is) zijn over de halve hoogte breed, en erboven staat de rest
+    // van de stok of de waardestreep. Een rust heeft een korte buik; een boog of cijfer erboven mag dan.
+    const kop = [];
+    for (let px = vorm.links; px <= vorm.rechts; px += 1) if (labels[vorm.boven * breedte + px] === vorm.id) kop.push(px);
+    let erboven = 0;
+    for (let y = Math.max(0, vorm.boven - Math.round(ia * 2)); y < vorm.boven; y += 1) if (kop.some((px) => labels[y * breedte + px])) erboven += 1;
+    if (erboven > ia * 0.5 && rijen.filter((n) => n >= breedst * 0.85).length > h * 0.45) continue;
+    // Het voetje linksonder is op een scan soms los geraakt.
+    const delen = [vorm, ...vormen.filter((v) => v !== vorm && v.links >= vorm.links - ia && v.rechts <= vorm.rechts + ia * 0.2
+      && v.onder - v.boven < ia * 1.2 && stapOp(v.boven, x) >= 5 && stapOp(v.onder, x) <= 8.5 && v.boven - vorm.onder <= ia * 0.3)];
+    uit.push({ links: Math.min(...delen.map((v) => v.links)), rechts: Math.max(...delen.map((v) => v.rechts)),
+      boven: vorm.boven, onder: Math.max(...delen.map((v) => v.onder)), ids: new Set(delen.map((v) => v.id)) });
+  }
+  return uit;
+}
+
 // Koppen die in werkelijkheid op een rust liggen, vallen weg (de rusten lezen we pas na de koppen). Een kwartrust in oude druk
 // is zo dik dat het kopsjabloon er een of twee keer in past. Als losse vorm lijkt hij sterk op de kwartrust uit Bravura
 // (0,85 of meer, een kop met stok komt niet boven 0,7) en hij staat midden op de balk. Een blokje dat gevuld is en maar een
@@ -110,6 +166,9 @@ export function zonderKoppenOpRusten(kaal, raster, schaal, koppen) {
       if (h < 2 || midden < 1 || midden > 3 || vulling > 0.7) return false;
       return vergelijkVorm((x, y) => labels[y * kaal.breedte + x] === v.id, v, kwart) >= 0.8;
     });
+    // Ook op een kwartrust van een oude druk passen koppen.
+    const balk = raster.balken[b];
+    rusten.push(...zoekOudeKwarten(vormen.filter((v) => v.links >= balk.links && v.rechts <= balk.rechts), labels, kaal.breedte, balk, ia));
     return rusten.length ? rij.filter((kop) => !rusten.some((v) => ligtIn(kop, v))) : rij;
   });
 }
@@ -272,6 +331,11 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
     const gebruikt = new Set();
     const vrij = vormen.filter((vorm) => vorm.links >= kopEinde && vorm.rechts <= balk.rechts
       && !(strepen[b] ?? []).some((streep) => streep.links <= vorm.rechts && streep.rechts >= vorm.links));
+    for (const kwart of zoekOudeKwarten(vrij, labels, breedte, balk, ia)) {
+      if (!kandidaten.some((v) => kwart.ids.has(v.id))) continue;
+      for (const id of kwart.ids) gebruikt.add(id);
+      uit.push({ x: Math.round((kwart.links + kwart.rechts) / 2), soort: 'kwart', links: kwart.links, rechts: kwart.rechts });
+    }
     for (const achtste of zoekAchtsten(vrij, labels, breedte, balk, ia)) {
       if (!kandidaten.some((v) => achtste.ids.has(v.id)) || [...achtste.ids].some((id) => gebruikt.has(id))) continue;
       for (const id of achtste.ids) gebruikt.add(id);
@@ -321,6 +385,11 @@ export function zoekRusten(kaal, raster, schaal, { koppen = [], strepen = [], ba
       const drie = op(3);
       const vijf = op(5);
       if ((drie || vijf || op(1)) && !(drie && vijf)) rust.punt = true;
+    }
+    // Een blokje met vlak rechts een achtste rust is het bolletje daarvan, geen rust van twee maten.
+    for (let i = uit.length - 1; i >= 0; i -= 1) {
+      const blok = uit[i];
+      if (blok.soort === 'twee' && uit.some((r) => r.soort === '8' && r.links >= blok.links && r.links - blok.rechts <= ia * 0.3)) uit.splice(i, 1);
     }
     for (const bar of meermaats) uit.push({ x: Math.round((bar.links + bar.rechts) / 2), soort: 'meermaats', links: bar.links, rechts: bar.rechts });
     // Blokjes van een oude meermaatsrust met de hele rusten ernaast (tot anderhalve lijnafstand ertussen, geen maatstreep):
