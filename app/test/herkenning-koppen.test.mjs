@@ -391,3 +391,35 @@ test('een tweede kop op dezelfde plek, een halve kop opzij en minder dan een sta
   });
   assert.equal(soortenOp(blad).length, 1);
 });
+
+// Een dikke, schuine ovaal (handschriftletter) met een lange stok, op stap 5 bij x=400; 'bij' tekent er iets naast of onder.
+function schuineHalve(bij = () => {}) {
+  const { beeld } = bladMetKoppen([{ balk: 0, x: 200, stap: 4, soort: 'zwart' }], {
+    extra: ({ beeld: blad, verwacht, lijnafstand: l }) => {
+      const cx = 400;
+      const cy = Math.round(verwacht.balken[0].lijnen[0].a + 2.5 * l);
+      const hoek = (-45 * Math.PI) / 180;
+      for (let y = cy - l; y <= cy + l; y += 1) {
+        for (let x = cx - l; x <= cx + l; x += 1) {
+          const u = (x - cx) * Math.cos(hoek) + (y - cy) * Math.sin(hoek);
+          const v = -(x - cx) * Math.sin(hoek) + (y - cy) * Math.cos(hoek);
+          if (Math.hypot(u / (0.8 * l), v / (0.52 * l)) <= 1 && Math.hypot(u / (0.56 * l), v / (0.338 * l)) >= 1) blad.pixels[y * blad.breedte + x] = 0;
+        }
+      }
+      const rechts = Math.floor(cx + Math.hypot(0.8 * Math.cos(hoek), 0.52 * Math.sin(hoek)) * l);
+      const zwart = (x1, x2, y1, y2) => { for (let y = Math.round(y1); y <= y2; y += 1) for (let x = x1; x <= x2; x += 1) blad.pixels[y * blad.breedte + x] = 0; };
+      zwart(rechts - 2, rechts, cy - 3.5 * l, cy);
+      bij({ zwart, cx, cy, rechts, l });
+    },
+  });
+  return zoekMetLijnen(beeld)[0].map((kop) => [kop.stap, kop.soort]);
+}
+
+test('een halve kop met een dikke, schuine rand die alleen op de buitenrand past, telt mee als er een stok aan zit', () => {
+  assert.deepEqual(schuineHalve(), [[4, 'zwart'], [5, 'half']]);
+});
+
+test('zo\'n ovaal is geen kop als de lijn naast de kop boven en onder doorloopt of als er het onderste cijfer van de maatsoort onder staat', () => {
+  assert.ok(schuineHalve(({ zwart, cx, cy, rechts, l }) => zwart(2 * cx - rechts, 2 * cx - rechts + 2, cy - 1.1 * l, cy + 1.1 * l)).every(([, soort]) => soort !== 'half'));
+  assert.ok(schuineHalve(({ zwart, cx, cy, l }) => zwart(cx - Math.round(l / 2), cx + Math.round(l / 2), cy + 1.5 * l, cy + 2.5 * l)).every(([, soort]) => soort !== 'half'));
+});

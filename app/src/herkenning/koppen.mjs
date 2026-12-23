@@ -26,6 +26,8 @@ const GEWOON_DREMPEL = 0.7;
 // (Onder 10 pixels lijnafstand is zo'n gaatje niet meer te onderscheiden van wit naast de kop.)
 const DREMPEL_DIKKE_RAND = 0.65;
 const GAT_DIKKE_RAND = 0.13;
+// Het gat (in lijnafstanden in het kwadraat) dat met een stok genoeg is voor het tweede halve sjabloon.
+const GAT_MET_STOK = 0.3;
 // Hoe dicht een open kop bij de drempel moet komen om ook een paar pixels hoger en lager te proberen.
 const BIJNA = 0.12;
 // Een derde kans voor een halve kop: op en tegen een notenbalklijn blijft er na het weghalen van de lijn weinig van een dunne
@@ -318,10 +320,24 @@ export function zoekNootkoppen(kaal, raster, schaal, { drempel = 0.78, balkkoppe
           // Snelle voorkeuze: bij een zwarte kop moet het midden zwart zijn, bij een halve of hele de linker- en rechterrand.
           const midden = x - t.ankerX + Math.round(t.breedte / 2);
           if (t.soort === 'zwart' ? !zwart(midden, y) : !(randZwart(x - t.ankerX + 1, y, -1, !!t.gewoon) && randZwart(x - t.ankerX + t.breedte - 2, y, 1, !!t.gewoon))) continue;
-          // Past het sjabloon op hoogte yy? (Bij het tweede halve sjabloon moet ook het gewone redelijk passen.)
+          // Een schuine, dikke ovaal (handschriftletter) past alleen op de buitenrand: dan zijn een lange stok en een groot gat genoeg.
+          // (De stok van een achtste met vlag of het eind van een meermaatsrust is korter.)
+          const langeStok = (links, yy, kopBreedte) => doorlopend(links + kopBreedte - 1, yy - ia, yy - ia * 3) || doorlopend(links, yy + ia, yy + ia * 3);
+          // Een lijn die naast de kop zowel boven als onder doorloopt (maatstreep, herstellingsteken) is geen stok.
+          const maatstreepBij = (links, yy, kopBreedte) => [links, links + kopBreedte - 1].some((xx) => doorlopend(xx, yy - ia, yy + ia));
+          // Onder het bovenste cijfer van de maatsoort staat het onderste: veel zwart twee lijnafstanden lager.
+          const cijferEronder = (mx, yy) => {
+            const half = Math.round(ia * 0.5);
+            let donker = 0;
+            for (let dy = -half; dy <= half; dy += 1) for (let dx = -half; dx <= half; dx += 1) if (zwart(mx + dx, yy + 2 * Math.round(ia) + dy)) donker += 1;
+            return donker > (2 * half + 1) ** 2 * 0.25;
+          };
+          const openMetStok = (links, mx, yy, kopBreedte) => heeftStok(links, yy, kopBreedte) && heeftDunneStok(links, yy, kopBreedte) && langeStok(links, yy, kopBreedte) && gatOpp(mx, yy) >= GAT_MET_STOK && !balkEinde(mx, yy)
+            && !maatstreepBij(links, yy, kopBreedte) && !cijferEronder(mx, yy);
+          // Past het sjabloon op hoogte yy? (Bij het tweede halve sjabloon moet ook het gewone redelijk passen, of er staat een stok.)
           const past = (yy) => {
             const v = score(t, x, yy);
-            return { v, ja: v >= drempel && (!t.gewoon || score(t.gewoon, x, yy) >= GEWOON_DREMPEL) };
+            return { v, ja: v >= drempel && (!t.gewoon || score(t.gewoon, x, yy) >= GEWOON_DREMPEL || !!zw && openMetStok(x - t.ankerX, midden, yy, t.breedte)) };
           };
           let beste = past(y);
           let ky = y;
