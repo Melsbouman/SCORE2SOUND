@@ -6,6 +6,7 @@ import { filtersVan, getallenReeks, woordenboekBij } from './lezer.mjs';
 import { tokens } from './tekens.mjs';
 import { decodeerG4 } from './ccitt.mjs';
 import { decodeerJbig2 } from './jbig2.mjs';
+import { grijsVanCmyk, grijsVanRgb, kleurruimte } from './kleuren.mjs';
 
 const vermenigvuldig = (a, b) => [
   a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3],
@@ -70,7 +71,19 @@ async function leesJbig2(pdf, woordenboek, parms, data, breedte, hoogte) {
   return pixels;
 }
 
+// Het beeld met zijn masker (als het er een heeft): dan bepaalt het masker waar het beeld de bladzijde bedekt. Een /SMask geeft
+// per pixel de dekking (255 is dekkend); een /Mask is een sjabloon (stencil) dat schildert waar het zelf zwart is.
 export async function leesBeeld(pdf, nummer, naam, matrix, vulkleur) {
+  const beeld = await leesLosBeeld(pdf, nummer, naam, matrix, vulkleur);
+  const verwijzing = beeld.soort === 'onbekend' ? null
+    : pdf.objecten.get(nummer).woordenboek.match(/\/(SMask|Mask)\s+(\d+)\s+\d+\s+R/);
+  if (!verwijzing || !pdf.objecten.has(Number(verwijzing[2]))) return beeld;
+  const masker = await leesLosBeeld(pdf, Number(verwijzing[2]), naam, matrix, 0);
+  if (masker.soort === 'onbekend') return beeld;
+  return { ...beeld, masker: { ...masker, sjabloon: verwijzing[1] === 'Mask' } };
+}
+
+async function leesLosBeeld(pdf, nummer, naam, matrix, vulkleur) {
   const object = pdf.objecten.get(nummer);
   const woordenboek = object.woordenboek;
   const breedte = getalIn(woordenboek, 'Width', 0);
@@ -111,28 +124,38 @@ export async function leesBeeld(pdf, nummer, naam, matrix, vulkleur) {
     }
     if (rest.length > 0) return uit;
 
-    const ruimte = woordenboek.match(/\/ColorSpace\s*\/(\w+)/)?.[1];
     const bits = getalIn(woordenboek, 'BitsPerComponent', 8);
-    const kleuren = ruimte === 'DeviceRGB' ? 3 : 1;
     const masker = /\/ImageMask\s+true/.test(woordenboek);
-    if (!masker && bits !== 1 && !(bits === 8 && (ruimte === 'DeviceGray' || ruimte === 'DeviceRGB'))) return uit;
+    const ruimte = masker ? null : await kleurruimte(pdf, woordenboek);
+    const tabel = ruimte?.tabel;
+    const kleuren = ruimte?.kleuren ?? 1;
+    // 2 en 4 bits alleen met één getal per pixel (grijs of een kleurentabel).
+    if (!masker && bits !== 1 && !(ruimte && (bits === 8 || ((bits === 2 || bits === 4) && kleuren === 1)))) return uit;
     const voorspeller = getalIn(parms, 'Predictor', 1);
     if (voorspeller >= 10) {
       data = ongedaanVoorspeller(data, getalIn(parms, 'Colors', 1), getalIn(parms, 'BitsPerComponent', 8), getalIn(parms, 'Columns', 1));
     }
     const pixels = new Uint8Array(breedte * hoogte);
-    if (bits === 1 || masker) {
-      const rij = Math.ceil(breedte / 8);
+    if (bits < 8 || masker) {
+      const breed = masker ? 1 : bits;
+      const hoogste = (1 << breed) - 1;
+      const rij = Math.ceil((breedte * breed) / 8);
       for (let y = 0; y < hoogte; y += 1) {
         for (let x = 0; x < breedte; x += 1) {
-          pixels[y * breedte + x] = ((data[y * rij + (x >> 3)] ?? 0) >> (7 - (x & 7))) & 1 ? 255 : 0;
+          const bit = x * breed;
+          const waarde = ((data[y * rij + (bit >> 3)] ?? 0) >> (8 - breed - (bit & 7))) & hoogste;
+          pixels[y * breedte + x] = tabel ? tabel[Math.min(waarde, tabel.length - 1)] : Math.round((255 * waarde) / hoogste);
         }
       }
+    } else if (tabel) {
+      for (let i = 0; i < pixels.length; i += 1) pixels[i] = tabel[Math.min(data[i] ?? 0, tabel.length - 1)];
     } else if (kleuren === 1) {
       for (let i = 0; i < pixels.length; i += 1) pixels[i] = data[i] ?? 0;
     } else {
+      const grijs = kleuren === 3 ? grijsVanRgb : grijsVanCmyk;
       for (let i = 0; i < pixels.length; i += 1) {
-        pixels[i] = Math.round(0.299 * (data[3 * i] ?? 0) + 0.587 * (data[3 * i + 1] ?? 0) + 0.114 * (data[3 * i + 2] ?? 0));
+        const k = kleuren * i;
+        pixels[i] = grijs(data[k] ?? 0, data[k + 1] ?? 0, data[k + 2] ?? 0, data[k + 3] ?? 0);
       }
     }
     return { ...uit, soort: 'grijs', pixels: afwerken(woordenboek, pixels, vulkleur) };

@@ -54,6 +54,51 @@ export function verkleinMet(beeld, factor) {
   return { breedte, hoogte, pixels };
 }
 
+// Een grijsbeeld vergroten met een factor (groter dan 1), met een vloeiende kromme door de vier dichtste pixels (Catmull-Rom):
+// zo blijven randen scherper dan met een rechte lijn ertussen. Eerst in de breedte, dan in de hoogte.
+export function vergrootMet(beeld, factor) {
+  if (!(factor > 1)) return beeld;
+  const breedte = Math.round(beeld.breedte * factor);
+  const hoogte = Math.round(beeld.hoogte * factor);
+  // Per nieuwe kolom (of rij): de vier oude kolommen die meedoen (aan de rand herhaald) en hun gewichten (samen 1).
+  const delen = (n, oud) => Array.from({ length: n }, (_, i) => {
+    const plek = (i + 0.5) / factor - 0.5;
+    const eerste = Math.floor(plek);
+    const t = plek - eerste;
+    return {
+      bron: [-1, 0, 1, 2].map((j) => Math.max(0, Math.min(oud - 1, eerste + j))),
+      gewicht: [
+        ((2 - t) * t - 1) * t / 2,
+        ((3 * t - 5) * t * t + 2) / 2,
+        ((4 - 3 * t) * t + 1) * t / 2,
+        (t - 1) * t * t / 2,
+      ],
+    };
+  });
+  const kolommen = delen(breedte, beeld.breedte);
+  const rijen = delen(hoogte, beeld.hoogte);
+  const tussen = new Float32Array(breedte * beeld.hoogte);
+  for (let y = 0; y < beeld.hoogte; y += 1) {
+    const oud = y * beeld.breedte;
+    for (let x = 0; x < breedte; x += 1) {
+      const { bron, gewicht } = kolommen[x];
+      let som = 0;
+      for (let k = 0; k < 4; k += 1) som += beeld.pixels[oud + bron[k]] * gewicht[k];
+      tussen[y * breedte + x] = som;
+    }
+  }
+  const pixels = new Uint8Array(breedte * hoogte);
+  for (let y = 0; y < hoogte; y += 1) {
+    const { bron, gewicht } = rijen[y];
+    for (let x = 0; x < breedte; x += 1) {
+      let som = 0;
+      for (let k = 0; k < 4; k += 1) som += tussen[bron[k] * breedte + x] * gewicht[k];
+      pixels[y * breedte + x] = Math.max(0, Math.min(255, Math.round(som)));
+    }
+  }
+  return { breedte, hoogte, pixels };
+}
+
 // Otsu: de drempel die inkt en papier het best scheidt, voor het hele beeld (schone pdf's en goede scans).
 export function otsuDrempel(pixels) {
   const histogram = new Float64Array(256);

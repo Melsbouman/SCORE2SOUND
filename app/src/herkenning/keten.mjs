@@ -6,7 +6,7 @@
 // en de herstelketen: herstelHerkenning, vulRustGaten, herstelTriolen, lege maten vullen, maatduur controleren, foute maten en
 // verdachte noten markeren.
 import { vingerafdruk } from '../model/vingerafdruk.mjs';
-import { zwartWit, otsuDrempel, papierDrempel, verkleinMet } from './beeld.mjs';
+import { zwartWit, otsuDrempel, papierDrempel, verkleinMet, vergrootMet } from './beeld.mjs';
 import { meetSchaal } from './schaal.mjs';
 import { vindBalken } from './raster.mjs';
 import { zetRechtop } from './rechtop.mjs';
@@ -17,7 +17,7 @@ import { zoekNootkoppen } from './koppen.mjs';
 import { bepaalDuren } from './duren.mjs';
 import { verwijderHulplijnen } from './hulplijnen.mjs';
 import { zoekVoortekens } from './voortekens.mjs';
-import { zoekRusten } from './rusten.mjs';
+import { zoekRusten, zonderKoppenOpRusten } from './rusten.mjs';
 import { leesMeermaatsAantallen } from './cijfers.mjs';
 import { leesTriolen } from './groepcijfers.mjs';
 import { zoekHokjes } from './hokjes.mjs';
@@ -35,6 +35,9 @@ import { vulLegeMaten, markeerFouteMaten } from '../controle/nabewerken.mjs';
 // (Suite Gothique, gescand op 300 dpi met 18,7 pixels per lijnafstand: 234 maten met een verkeerde duur, verkleind 152.)
 export const DOEL_LIJNAFSTAND = 12.5;
 const VERKLEIN_VANAF = 1.2;
+// Een blad met minder pixels per lijnafstand vergroten we juist tot DOEL_LIJNAFSTAND: de maten in de herkenning en de sjablonen
+// passen dan beter. (46 stukken: 4514 maten met een verkeerde duur, vergroot 4248; een doel van 15 is slechter.)
+const VERGROOT_ONDER = DOEL_LIJNAFSTAND * 0.996;
 // Zijn de notenbalklijnen dunner dan dit (pixels), dan lezen we het blad ook met een hogere drempel.
 const DUNNE_LIJN = 1.5;
 
@@ -79,12 +82,23 @@ export function herkenPagina(origineel) {
       }
     }
   }
+  // Een klein blad vergroten; vinden we daarna minder balken, dan blijft het zoals het was.
+  // (Een blad dat net verkleind is, blijft zoals het is.)
+  if (grijs === origineel && schaal && raster.balken.length && schaal.lijnafstand < VERGROOT_ONDER) {
+    const eerst = { zw, schaal, raster };
+    grijs = vergrootMet(origineel, DOEL_LIJNAFSTAND / schaal.lijnafstand);
+    lees();
+    if (!schaal || raster.balken.length < eerst.raster.balken.length) {
+      grijs = origineel;
+      ({ zw, schaal, raster } = eerst);
+    }
+  }
   const leeg = { breedte: grijs.breedte, hoogte: grijs.hoogte, schaal, raster, maten: [], balkkoppen: [], noten: [], voortekens: [], rusten: [], aantallen: [], triolen: [], hokjes: [] };
   if (!schaal || !raster.balken.length) return leeg;
   const kaal = verwijderLijnen(zw, raster, schaal);
   const maten = vindMaten(zw, raster, schaal);
   const balkkoppen = leesBalkkoppen(kaal, raster, schaal, { zw, strepen: maten.map((maat) => maat.strepen) });
-  const koppen = zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw });
+  const koppen = zonderKoppenOpRusten(kaal, raster, schaal, zoekNootkoppen(kaal, raster, schaal, { balkkoppen, zw }));
   const noten = bepaalDuren(kaal, raster, schaal, koppen);
   // Voortekens op het beeld zonder hulplijnen: een kruis dat een hulplijn raakt, is dan een losse vorm.
   const zonderHulplijnen = verwijderHulplijnen(kaal, raster, schaal, koppen);

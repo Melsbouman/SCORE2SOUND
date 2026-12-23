@@ -80,13 +80,14 @@ export function draai(grijs, graden) {
 // Alle beelden van een bladzijde samen op hun plek (een scan zit soms in stroken, of in lagen: een achtergrond en een masker
 // met de inkt). De plaatsing komt uit de pdf (matrix [a b c d e f]: het eenheidsvierkant van het beeld naar de bladzijde). De
 // resolutie is die van het scherpste beeld, hooguit maxBreedte breed. Per pixel het gemiddelde van de beeldpixels eronder (dunne
-// lijnen blijven zo zichtbaar bij verkleinen); waar beelden over elkaar vallen, wint de donkerste.
+// lijnen blijven zo zichtbaar bij verkleinen); waar beelden over elkaar vallen, wint de donkerste. Een beeld met een masker
+// (masker: { breedte, hoogte, pixels, sjabloon }) komt er juist overheen, alleen waar het masker dekt.
 export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
   const [x0, y0, x1, y1] = maat;
   const paginaBreedte = Math.abs(x1 - x0) || 612;
   const paginaHoogte = Math.abs(y1 - y0) || 792;
   const zichtbaar = beelden.filter((b) => b.pixels && b.matrix && b.breedte > 0 && b.hoogte > 0);
-  let schaal = Math.max(...zichtbaar.map((b) => b.breedte / (Math.hypot(b.matrix[0], b.matrix[1]) || 1)), 1);
+  let schaal = Math.max(...zichtbaar.map((b) => Math.max(b.breedte, b.masker?.breedte ?? 0) / (Math.hypot(b.matrix[0], b.matrix[1]) || 1)), 1);
   schaal = Math.min(schaal, maxBreedte / paginaBreedte);
   const breedte = Math.max(1, Math.round(paginaBreedte * schaal));
   const hoogte = Math.max(1, Math.round(paginaHoogte * schaal));
@@ -104,11 +105,14 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
     const boven = Math.max(0, Math.floor(Math.min(...hoeken.map(([, py]) => naarY(py)))));
     const onder = Math.min(hoogte - 1, Math.ceil(Math.max(...hoeken.map(([, py]) => naarY(py)))));
     // Hoeveel beeldpixels er per pixel van de bladzijde vallen (voor het gemiddelde); een afrondingsfout bij precies 1:1 telt niet.
-    const stappen = Math.min(4, Math.max(1, Math.ceil(beeld.breedte / (Math.hypot(a, b) * schaal) - 1e-6)));
+    const masker = beeld.masker?.pixels ? beeld.masker : null;
+    const fijnste = Math.max(beeld.breedte, masker?.breedte ?? 0);
+    const stappen = Math.min(4, Math.max(1, Math.ceil(fijnste / (Math.hypot(a, b) * schaal) - 1e-6)));
     for (let y = boven; y <= onder; y += 1) {
       for (let x = links; x <= rechts; x += 1) {
         let som = 0;
         let aantal = 0;
+        let dekking = 0;
         for (let sy = 0; sy < stappen; sy += 1) {
           for (let sx = 0; sx < stappen; sx += 1) {
             // Terug van de bladzijde naar het eenheidsvierkant van het beeld (u naar rechts, v naar boven).
@@ -119,14 +123,25 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
             if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
             const rij = Math.min(beeld.hoogte - 1, Math.floor((1 - v) * beeld.hoogte));
             const kolom = Math.min(beeld.breedte - 1, Math.floor(u * beeld.breedte));
-            som += beeld.pixels[rij * beeld.breedte + kolom];
+            let alfa = 1;
+            if (masker) {
+              const m = masker.pixels[Math.min(masker.hoogte - 1, Math.floor((1 - v) * masker.hoogte)) * masker.breedte
+                + Math.min(masker.breedte - 1, Math.floor(u * masker.breedte))];
+              alfa = (masker.sjabloon ? 255 - m : m) / 255;
+            }
+            som += alfa * beeld.pixels[rij * beeld.breedte + kolom];
+            dekking += alfa;
             aantal += 1;
           }
         }
-        if (aantal) {
-          const waarde = Math.round(som / aantal);
-          const i = y * breedte + x;
-          if (waarde < pixels[i]) pixels[i] = waarde;
+        const i = y * breedte + x;
+        if (!masker) {
+          if (aantal) {
+            const waarde = Math.round(som / aantal);
+            if (waarde < pixels[i]) pixels[i] = waarde;
+          }
+        } else if (dekking) {
+          pixels[i] = Math.round((som + (aantal - dekking) * pixels[i]) / aantal);
         }
       }
     }
@@ -217,7 +232,9 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
     for (const beeld of beelden) {
       try {
         const ontcijferd = beeld.soort === 'jpeg' ? await ontcijfer(beeld.bytes, 'image/jpeg', { foto: false }) : beeld;
-        grijs.push({ ...beeld, breedte: ontcijferd.breedte, hoogte: ontcijferd.hoogte, pixels: ontcijferd.pixels });
+        let { masker } = beeld;
+        if (masker?.soort === 'jpeg') masker = { ...await ontcijfer(masker.bytes, 'image/jpeg', { foto: false }), sjabloon: false };
+        grijs.push({ ...beeld, breedte: ontcijferd.breedte, hoogte: ontcijferd.hoogte, pixels: ontcijferd.pixels, masker });
       } catch {
         // Een beeld dat niet te ontcijferen is, telt niet mee.
       }
