@@ -282,7 +282,7 @@ export function start(app) {
       verwijderTimers.delete(project.id);
       verwijderBevestigingen.delete(project.id);
       try {
-        await opslag.verwijder(project.id);
+        await verwijderMetOrigineel(opslag, originelen, project.id);
         projecten = projecten.filter(item => item.id !== project.id);
         status = `Verwijderd: ${project.naam}`;
         if (app.stand.project?.id === project.id) app.zet({ project: null });
@@ -631,4 +631,6 @@ export function start(app) {
   laadProjecten();
 }
 import { miniatuurSvg } from '../miniatuur.js';
+import { verwijderMetOrigineel } from '/src/project/originelen.mjs';
+import { originelen } from '../originelen.js';
 
