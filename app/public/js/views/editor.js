@@ -52,6 +52,7 @@ const DUUR_TOETSEN = { 1: 'zestiende', 2: 'achtste', 3: 'kwart', 4: 'half', 5: '
 const INVOER_DUUR = { 1: 120, 2: 240, 3: 480, 4: 960, 5: 1920 };
 const ALTER_TOETSEN = { '+': 1, '#': 1, '-': -1, '=': 0 };
 const ALTER_NAAM = { '-2': 'dubbelmol', '-1': 'mol', 0: 'herstellingsteken', 1: 'kruis', 2: 'dubbelkruis' };
+const NOOTWAARDE = { 30: '64e noot', 60: '32e noot', 120: 'zestiende noot', 240: 'achtste noot', 480: 'kwartnoot', 960: 'halve noot', 1920: 'hele noot' };
 const DUBBEL_IN_AKKOORD = 'Deze toonhoogte staat al in het akkoord.';
 const PUNT_IN_TRIOOL = 'Een gepunteerde noot past niet in een triool.';
 const PUNT_SVG = '<svg class="editor__notenicoon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6"><ellipse cx="8" cy="17" rx="4" ry="2.8"/><path d="M12 17V4" fill="none"/><circle cx="18" cy="17" r="2.2" stroke="none"/></svg>';
@@ -296,6 +297,17 @@ export function start(app) {
     invoerStart = 0;
     ingevoerdeNoten.length = 0;
     app.meld('kies-noot', { id });
+  }
+
+  // De tel telt in de noemer van de maatsoort: in 6/8 zijn dat achtsten.
+  function telInMaat(maat, start) {
+    const tel = 1 + start / (1920 / (maat?.maatsoort?.noemer ?? 4));
+    return String(Math.round(tel * 100) / 100).replace('.', ',');
+  }
+
+  function nootwaardeNaam() {
+    const basis = NOOTWAARDE[invoerDuur / (invoerGepunteerd ? 1.5 : 1)] ?? 'noot';
+    return invoerGepunteerd ? `${basis} met punt` : basis;
   }
 
   function schuifInvoercursorVooruit(stapDuur) {
@@ -1234,7 +1246,7 @@ export function start(app) {
     status.className = `editor__status${aantalGekozen || invoermodus ? ' editor__status--gekozen' : ''}`;
     const invoerPartij = partituur.partijen.find((partij) => partij.id === invoerPartijId);
     status.textContent = invoermodus
-      ? `Invoercursor: ${invoerPartij?.naam ?? 'partij'}, maat ${invoerMaat + 1}, tik ${invoerStart}; duur ${invoerDuur}${invoerAlter === null ? '' : `, ${ALTER_NAAM[invoerAlter]}`}`
+      ? `${invoerPartij?.naam ?? 'Partij'}, maat ${invoerMaat + 1}, tel ${telInMaat(invoerPartij?.maten[invoerMaat], invoerStart)}, ${nootwaardeNaam()}${invoerAlter === null ? '' : `, ${ALTER_NAAM[invoerAlter]}`}`
       : aantalGekozen > 1
       ? `${aantalGekozen} noten gekozen`
       : aantalGekozen === 1 ? 'Noot gekozen' : 'Geen noot gekozen';
@@ -1252,17 +1264,18 @@ export function start(app) {
     if (gekozenMaat !== null && partijen.length > 1) {
       selectieStatus.textContent += ` in ${partijVanKeuze()?.naam}`;
     }
-    selectieStatus.hidden = gekozenMaat === null;
+    selectieStatus.hidden = gekozenMaat === null || invoermodus;
     balk.append(selectieStatus);
     if (invoermodus) {
       const hint = document.createElement('p');
       hint.className = 'editor__invoerhint';
-      hint.textContent = 'Typ A tot en met G voor een noot en 1 tot en met 5 voor de duur. Punt, +, - en = gelden voor de volgende noot; spatie is een rust.';
+      hint.textContent = 'A tot G: noot. 1 tot 5: duur. Spatie: rust. Esc: klaar.';
       const invoerStatus = document.createElement('div');
       invoerStatus.className = 'editor__invoerstatus';
       const invoerDuurNaam = INVOER_DUUR_NAAM[invoerDuur / (invoerGepunteerd ? 1.5 : 1)];
       invoerStatus.textContent = `Duur: ${invoerDuurNaam}${invoerGepunteerd ? ' met punt' : ''}, maat ${invoerMaat + 1}`;
-      invoerStatus.setAttribute('aria-live', 'polite');
+      // Niet in beeld: muisinvoer.js leest hier de gekozen duur uit.
+      invoerStatus.hidden = true;
       vlak.replaceChildren(invoerbalk, balk, hint, invoerStatus);
     } else {
       vlak.replaceChildren(invoerbalk, balk);
@@ -1621,7 +1634,7 @@ const KNOPPENBALK_GROEPEN = [
   ["Voortekens", ["kruis", "mol", "herstelling", "dubbelkruis", "dubbelmol"]],
   ["Toonhoogte", ["hoger", "lager"]],
   ["Spelwijze", ["fermate", "staccato", "accent", "tenuto", "overbinding"]],
-  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen"]],
+  ["Maat", ["maat klopt", "maatduur herstellen", "maat verwijderen", "kopieer maat", "maten leegmaken", "maat invoegen", "noten herverdelen", "plak de gekopieerde"]],
   ["Herhaling", ["herhaling begin", "herhaling eind", "hokje 1", "hokje 2"]],
   ["Bewerken", ["ongedaan", "opnieuw", "goedkeuren"]],
 ];
@@ -1643,6 +1656,7 @@ const KNOP_LABEL = {
   "herhaling eind": ["Eind", "repeat"],
   "maat invoegen": ["Invoegen", "plus"],
   "noten herverdelen": ["Herverdelen", "music"],
+  "plak de gekopieerde": ["Plak", "clipboard-paste"],
   "hokje 1": ["Hokje 1"], "hokje 2": ["Hokje 2"],
   ongedaan: ["Ongedaan", "undo-2"],
   opnieuw: ["Opnieuw", "redo-2"],
