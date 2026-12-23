@@ -1,6 +1,6 @@
-// Van een klikplek op de notenbalk naar een nieuwe noot: toonhoogte uit de hoogte, plek in de maat uit de breedte.
+// Van een klikplek op de notenbalk naar een nieuwe noot of akkoordtoon: toonhoogte uit de hoogte, plek in de maat uit de breedte.
 import { lengteVan } from './ritme.mjs';
-import { schrijfNootMetOverbinding } from './invoeren.mjs';
+import { schrijfNootMetOverbinding, voegAkkoordNootToe } from './invoeren.mjs';
 import { voegMaatToe } from './maten-bewerken.mjs';
 
 const STAPPEN = 'CDEFGAB';
@@ -25,9 +25,9 @@ function alterUitToonsoort(stap, kwinten) {
 }
 
 // Het voorteken dat op deze plek geldt: dat van de laatste gelijke noot eerder in de maat, anders dat van de toonsoort.
-export function alterOpPlek(maat, stap, octaaf, start) {
+export function alterOpPlek(maat, stap, octaaf, start, notenbalk = 1) {
   const eerder = maat?.elementen.findLast((element) => element.soort === 'noot' && element.start < start
-    && element.toonhoogte?.stap === stap && element.toonhoogte.octaaf === octaaf);
+    && (element.notenbalk ?? 1) === notenbalk && element.toonhoogte?.stap === stap && element.toonhoogte.octaaf === octaaf);
   return eerder ? eerder.toonhoogte.alter : alterUitToonsoort(stap, maat?.toonsoort?.kwinten ?? 0);
 }
 
@@ -39,18 +39,38 @@ export function startInRust(rust, fractie, duur) {
 }
 
 // Schrijft de noot; `volgende` is de plek waar de invoercursor daarna hoort.
-export function zetNootOpKlik(partituur, { partijId, maatIndex, rust, fractie, stappen, duur }) {
-  const maat = partituur.partijen.find((partij) => partij.id === partijId)?.maten[maatIndex];
+// `doel` is de aangeklikte rust of noot; een klik op een noot van dezelfde duur maakt een akkoord.
+export function zetNootOpKlik(partituur, { partijId, maatIndex, doel, fractie, stappen, duur }) {
+  const maten0 = partituur.partijen.find((partij) => partij.id === partijId)?.maten;
+  const maat = maten0?.[maatIndex];
   if (!maat) return null;
-  const sleutel = maat.sleutels?.find((item) => (item.notenbalk ?? 1) === 1);
+  const stem = doel.stem ?? 1;
+  const notenbalk = doel.notenbalk ?? 1;
+  const sleutel = maten0.slice(0, maatIndex + 1).flatMap((item) => item.sleutels ?? [])
+    .findLast((item) => (item.notenbalk ?? 1) === notenbalk);
   const toonhoogte = toonhoogteOpHoogte(sleutel, maat.toonsoort?.kwinten ?? 0, stappen);
   if (!toonhoogte) return null;
-  const start = startInRust(rust, fractie, duur);
-  toonhoogte.alter = alterOpPlek(maat, toonhoogte.stap, toonhoogte.octaaf, start);
+  const opNoot = doel.soort === 'noot';
+  const start = opNoot ? doel.start : startInRust(doel, fractie, duur);
+  toonhoogte.alter = alterOpPlek(maat, toonhoogte.stap, toonhoogte.octaaf, start, notenbalk);
+  const plek = { stem, notenbalk };
 
-  let nieuw = schrijfNootMetOverbinding(partituur, partijId, maatIndex, start, duur, toonhoogte);
+  // Wat er op de noot genoteerd staat; in een triool klinkt die korter.
+  const genoteerd = doel.tuplet ? doel.duur * doel.tuplet.aantal / doel.tuplet.normaal : doel.duur;
+  let nieuw;
+  let lengte = duur;
+  if (opNoot && genoteerd === duur) {
+    const staatEr = maat.elementen.some((element) => element.soort === 'noot' && element.start === start
+      && (element.stem ?? 1) === stem && (element.notenbalk ?? 1) === notenbalk
+      && element.toonhoogte.stap === toonhoogte.stap && element.toonhoogte.octaaf === toonhoogte.octaaf);
+    if (staatEr) return null;
+    nieuw = voegAkkoordNootToe(partituur, partijId, maatIndex, start, toonhoogte, plek);
+    lengte = doel.duur;
+  } else {
+    nieuw = schrijfNootMetOverbinding(partituur, partijId, maatIndex, start, duur, toonhoogte, plek);
+  }
   const maten = nieuw.partijen.find((partij) => partij.id === partijId).maten;
-  if (maatIndex === maten.length - 1 && start + duur >= lengteVan(maten[maatIndex])) {
+  if (maatIndex === maten.length - 1 && start + lengte >= lengteVan(maten[maatIndex])) {
     nieuw = voegMaatToe(nieuw, maatIndex);
   }
 
@@ -58,9 +78,10 @@ export function zetNootOpKlik(partituur, { partijId, maatIndex, rust, fractie, s
   const plekken = partij.maten.flatMap((item, index) => item.elementen.map((element, elementIndex) => ({
     element, maatIndex: index, id: `n-${partijId}-${index}-${elementIndex}`,
   }))).filter(({ element }) => (element.soort === 'noot' || element.soort === 'rust')
-    && (element.stem ?? 1) === 1 && (element.notenbalk ?? 1) === 1 && !element.voorslag);
+    && (element.stem ?? 1) === stem && (element.notenbalk ?? 1) === notenbalk
+    && !element.voorslag && !element.akkoord);
   const geschreven = plekken.find((plek) => plek.maatIndex === maatIndex && plek.element.start === start);
   const na = plekken.find((plek) => plek.maatIndex > maatIndex
-    || (plek.maatIndex === maatIndex && plek.element.start >= start + duur));
+    || (plek.maatIndex === maatIndex && plek.element.start >= start + lengte));
   return { partituur: nieuw, volgende: (na ?? geschreven)?.id ?? null };
 }
