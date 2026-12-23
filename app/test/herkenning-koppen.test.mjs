@@ -459,3 +459,30 @@ test('een smalle hele noot wordt gevonden; niet met zwart ver eronder (een cijfe
   assert.deepEqual(gevonden.map((kop) => [kop.stap, kop.soort]), [[3, 'heel']]);
   assert.ok(Math.abs(gevonden[0].x - 315) <= 4, `x ${gevonden[0].x}`);
 });
+
+// Een met de hand gestoken halve noot: een grote, schuine, dunne ring, met of zonder stok omlaag.
+function handHalve(metStok) {
+  const { beeld } = bladMetKoppen([], {
+    extra: ({ beeld: blad, verwacht, lijnafstand: l }) => {
+      const cx = 400;
+      const cy = Math.round(verwacht.balken[0].lijnen[0].a + 1.5 * l);
+      const [a, b, hoek] = [0.78 * l, 0.65 * l, (-40 * Math.PI) / 180];
+      for (let y = cy - l; y <= cy + l; y += 1) {
+        for (let x = cx - l; x <= cx + l; x += 1) {
+          const u = (x - cx) * Math.cos(hoek) + (y - cy) * Math.sin(hoek);
+          const v = -(x - cx) * Math.sin(hoek) + (y - cy) * Math.cos(hoek);
+          const r = (u / a) ** 2 + (v / b) ** 2;
+          if (r <= 1 && r > 0.7 ** 2) blad.pixels[y * blad.breedte + x] = 0;
+        }
+      }
+      const links = Math.round(cx - Math.hypot(a * Math.cos(hoek), b * Math.sin(hoek)));
+      if (metStok) for (let y = cy; y <= cy + 3.3 * l; y += 1) for (let x = links; x < links + 3; x += 1) blad.pixels[y * blad.breedte + x] = 0;
+    },
+  });
+  return zoekMetLijnen(beeld)[0].map((kop) => [kop.stap, kop.soort]);
+}
+
+test('een grote, met de hand gestoken halve kop wordt gevonden als er een stok aan zit', () => {
+  assert.deepEqual(handHalve(true), [[3, 'half']]);
+  assert.deepEqual(handHalve(false), []);
+});
