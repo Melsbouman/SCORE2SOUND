@@ -600,3 +600,18 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
   /* De twee herhaaltekens hebben hetzelfde pictogram: daar telt het woord. */
   .lint .editor-knoppenbalk button[aria-label*="erhaling"] .editor-knop__icoon { display: none; }
 }
+
+/* Lage laptopschermen: de vaste delen smaller, zodat er meer noten in beeld zijn. */
+@media (min-width: 900px) and (max-height: 920px) {
+  body[data-scherm='editor'] .kop { padding-block: 6px; }
+  body[data-scherm='editor'] .werkvlak { padding-top: 10px; padding-inline: 16px; row-gap: 10px; }
+  body[data-scherm='editor'] #speler { padding-block: 4px; }
+  body[data-scherm='editor'] #weergave { padding-block: 8px; }
+  body[data-scherm='editor'] #weergave-keuze { margin-block: 0 4px; }
+}
+
+/* Telefoon en tablet: de werkbalkrijen blijven schuifbaar, zonder dikke schuifbalk eronder. */
+@media (max-width: 899px) {
+  .lint .lint__tabs, .lint .editor__invoerbalk, .lint .editor-knoppenbalk { scrollbar-width: none; }
+  .lint .lint__tabs::-webkit-scrollbar, .lint .editor__invoerbalk::-webkit-scrollbar, .lint .editor-knoppenbalk::-webkit-scrollbar { display: none; }
+}
