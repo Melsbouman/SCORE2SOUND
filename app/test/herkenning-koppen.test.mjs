@@ -429,3 +429,33 @@ test('een lijn van de bovenste tot de onderste balklijn is een maatstreep en gee
   assert.ok(stokTot(3).some(([, soort]) => soort === 'half'));
   assert.ok(stokTot(3.5).every(([, soort]) => soort !== 'half'));
 });
+
+// Een hele noot uit het lettertype, in de breedte samengedrukt (zo tekenen sommige lettertypen hem).
+function smalleHele(beeld, x0, y0, lijnafstand, deel) {
+  const t = sjabloon('kop-heel', lijnafstand);
+  const breed = Math.round(t.breedte * deel);
+  for (let y = 0; y < t.hoogte; y += 1) {
+    for (let x = 0; x < breed; x += 1) {
+      if (t.pixels[y * t.breedte + Math.round((x * (t.breedte - 1)) / (breed - 1))]) beeld.pixels[(y0 - t.ankerY + y) * beeld.breedte + x0 + x] = 0;
+    }
+  }
+}
+
+test('een smalle hele noot wordt gevonden; niet met zwart ver eronder (een cijfer) of op de vier hoeken (wit tussen strepen)', () => {
+  const vlak = (beeld, cx, cy, half) => {
+    for (let y = cy - half; y <= cy + half; y += 1) for (let x = cx - half; x <= cx + half; x += 1) beeld.pixels[y * beeld.breedte + x] = 0;
+  };
+  const { beeld } = bladMetKoppen([], {
+    extra: ({ beeld: blad, verwacht, lijnafstand }) => {
+      const balk = verwacht.balken[0];
+      const y = Math.round(balk.lijnen[0].a + (3 * lijnafstand) / 2);
+      const breed = Math.round(sjabloon('kop-heel', lijnafstand).breedte * 0.85);
+      for (const x of [300, 500, 700]) smalleHele(blad, x, y, lijnafstand, 0.85);
+      vlak(blad, 500 + Math.round(breed / 2), y + 25, 9);
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) vlak(blad, 700 + Math.round(breed / 2) + sx * 15, y + sy * 11, 4);
+    },
+  });
+  const gevonden = zoekMetLijnen(beeld)[0];
+  assert.deepEqual(gevonden.map((kop) => [kop.stap, kop.soort]), [[3, 'heel']]);
+  assert.ok(Math.abs(gevonden[0].x - 315) <= 4, `x ${gevonden[0].x}`);
+});
