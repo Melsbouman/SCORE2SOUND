@@ -32,7 +32,7 @@ test('de breedte van een lange rust kiest de beginplek', () => {
 
 test('een klik zet een noot en schuift de cursor door', () => {
   const uit = zetNootOpKlik(stuk(), {
-    partijId: 'p1', maatIndex: 0, rust: stuk().partijen[0].maten[0].elementen[0],
+    partijId: 'p1', maatIndex: 0, doel: stuk().partijen[0].maten[0].elementen[0],
     fractie: 0.3, stappen: 2, duur: 480,
   });
   const elementen = uit.partituur.partijen[0].maten[0].elementen;
@@ -55,4 +55,51 @@ test('buiten de invoerstand laat de klik alles zoals het was', () => {
     pagina: { querySelector: () => null },
   });
   klik({ stopPropagation: () => assert.fail('niet tegenhouden') });
+});
+
+const piano = () => ({
+  partijen: [{
+    id: 'p1',
+    maten: [{
+      nummer: '1', maatsoort: { teller: 4, noemer: 4 }, toonsoort: { kwinten: 0 },
+      sleutels: [viool, { ...bas, notenbalk: 2 }],
+      elementen: [
+        { soort: 'noot', start: 0, duur: 480, stem: 1, notenbalk: 1, toonhoogte: { stap: 'C', alter: 0, octaaf: 5 } },
+        { soort: 'rust', start: 0, duur: 1920, stem: 5, notenbalk: 2 },
+        { soort: 'rust', start: 480, duur: 1440, stem: 1, notenbalk: 1 },
+      ],
+    }],
+  }],
+});
+const tonen = (uit) => uit.partituur.partijen[0].maten[0].elementen
+  .filter((element) => element.soort === 'noot')
+  .map((element) => `${element.toonhoogte.stap}${element.toonhoogte.octaaf}@${element.start}/${element.notenbalk}`);
+
+test('een klik boven een noot met dezelfde duur maakt een akkoord, niet twee keer dezelfde toon', () => {
+  const basis = piano();
+  const keuze = { partijId: 'p1', maatIndex: 0, doel: basis.partijen[0].maten[0].elementen[0], fractie: 0, duur: 480 };
+  const uit = zetNootOpKlik(basis, { ...keuze, stappen: 7 });
+  assert.deepEqual(tonen(uit).sort(), ['C5@0/1', 'E5@0/1']);
+  assert.equal(zetNootOpKlik(basis, { ...keuze, stappen: 5 }), null);
+});
+
+test('een klik op een noot met een andere duur vervangt die noot', () => {
+  const basis = piano();
+  const uit = zetNootOpKlik(basis, {
+    partijId: 'p1', maatIndex: 0, doel: basis.partijen[0].maten[0].elementen[0],
+    fractie: 0, stappen: 7, duur: 960,
+  });
+  assert.deepEqual(tonen(uit), ['E5@0/1']);
+});
+
+test('een klik op de onderste balk volgt de sleutel en stem van die balk', () => {
+  const basis = piano();
+  const uit = zetNootOpKlik(basis, {
+    partijId: 'p1', maatIndex: 0, doel: basis.partijen[0].maten[0].elementen[1],
+    fractie: 0, stappen: 0, duur: 480,
+  });
+  assert.deepEqual(tonen(uit).sort(), ['C5@0/1', 'G2@0/2']);
+  const nieuw = uit.partituur.partijen[0].maten[0].elementen.filter((element) => element.notenbalk === 2);
+  assert.ok(nieuw.every((element) => element.stem === 5));
+  assert.equal(nieuw.reduce((som, element) => som + element.duur, 0), 1920);
 });

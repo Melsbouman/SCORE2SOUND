@@ -422,7 +422,7 @@ export function start(app) {
       .filter((kandidaat) => kandidaat.binnen)
       .sort((a, b) => a.afstand - b.afstand);
     if (kandidaten.length) {
-      app.meld('klik-noot', { id: kandidaten[0].id });
+      app.meld('klik-noot', { id: kandidaten[0].id, shiftKey: gebeurtenis.shiftKey });
       return;
     }
 
