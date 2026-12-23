@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bouwPartituur, nootOpStap, alterUitVoortekening } from '../src/herkenning/opbouw.mjs';
+import { naarMusicXML } from '../src/musicxml/schrijven.mjs';
+import { leesMusicXML } from '../src/musicxml/lezen.mjs';
 
 const ia = 20;
 // Een balk van vijf vlakke lijnen met de bovenste lijn op y0; stap 0 is de bovenste lijn.
@@ -428,4 +430,67 @@ test('opbouw: hokjes worden volta, een hokje zonder nummer krijgt het volgende n
     { nummers: [2], begin: true, eind: true },
     null,
   ]);
+});
+
+// Systemen (systemen.mjs): twee balken die samen klinken zijn twee partijen met dezelfde maatnummers.
+function samenBlad() {
+  const g = (aantal) => ({ sleutel: { soort: 'G', lijn: 2 }, voortekening: { aantal, tekens: [] }, maatsoort: { teller: 4, noemer: 4 }, einde: 180 });
+  const halven = (y0, ...xs) => xs.map((x) => kop(x, y0, 4, 960, 'half'));
+  const streep = (x, soort = 'enkel') => ({ links: x - 1, rechts: x + 1, soort });
+  return {
+    blad: 1, schaal: { lijnafstand: ia }, raster: { balken: [balk(200), balk(350), balk(550), balk(750), balk(900)] },
+    balkkoppen: [g(1), g(-1), g(1), g(-1), null],
+    maten: [
+      { strepen: [{ ...streep(600), herhaling: 'begin' }, streep(1099)], maten: [vak(180, 600, 200), vak(600, 1100, 200)] },
+      { strepen: [streep(1099)], maten: [vak(180, 602, 350), vak(602, 1100, 350)] },
+      { strepen: [streep(1099)], maten: [vak(180, 1100, 550)] },
+      // In het laatste systeem mist de onderste balk de maatstreep op 600.
+      { strepen: [streep(1099)], maten: [vak(180, 600, 750), vak(600, 1100, 750)] },
+      { strepen: [], maten: [vak(180, 1100, 900)] },
+    ],
+    noten: [
+      halven(200, 200, 400, 700, 900), halven(350, 200, 400, 700, 900), halven(550, 200, 400),
+      halven(750, 200, 400, 700, 900), halven(900, 200, 400, 700, 900),
+    ],
+    voortekens: [[], [], [], [], []],
+    rusten: [[], [], [], [], []],
+    systemen: [[0, 1], [2], [3, 4]],
+  };
+}
+
+test('opbouw: balken van een systeem worden partijen onder elkaar met dezelfde maatnummers', () => {
+  const partituur = bouwPartituur([samenBlad()]);
+  assert.deepEqual(partituur.partijen.map((p) => [p.id, p.naam]), [['P1', 'Partij 1'], ['P2', 'Partij 2']]);
+  const [een, twee] = partituur.partijen.map((p) => p.maten);
+  assert.deepEqual(een.map((m) => m.nummer), ['1', '2', '3', '4', '5']);
+  assert.deepEqual(twee.map((m) => m.nummer), ['1', '2', '3', '4', '5']);
+  // Elke partij houdt haar eigen voortekening en haar eigen balk.
+  assert.deepEqual([een[0].toonsoort.kwinten, twee[0].toonsoort.kwinten], [1, -1]);
+  assert.deepEqual([een[0].vak.boven, twee[0].vak.boven], [200, 350]);
+  // Een systeem met een balk: de andere partij heeft een hele rust, geen verzonnen noten.
+  assert.equal(een[2].elementen.length, 2);
+  assert.deepEqual(twee[2].elementen.map((e) => [e.soort, e.heleMaat, e.duur]), [['rust', true, 1920]]);
+  assert.equal(twee[2].vak, undefined);
+  // De gemiste maatstreep komt van de andere balk.
+  assert.deepEqual([een[4].elementen.length, twee[4].elementen.length], [2, 2]);
+  assert.equal(twee[4].vak.links, 600);
+  // Herhaling en regelbegin gelden voor beide partijen.
+  assert.deepEqual(twee.map((m) => m.herhaling.begin), een.map((m) => m.herhaling.begin));
+  assert.equal(twee[1].herhaling.begin, true);
+  assert.deepEqual(twee.map((m) => m.regelbegin), [true, false, true, true, false]);
+  // Zo schrijft en leest MusicXML ook twee partijen.
+  const gelezen = leesMusicXML(naarMusicXML(partituur));
+  assert.deepEqual(gelezen.partijen.map((p) => p.maten.length), [5, 5]);
+});
+
+test('opbouw: zonder systemen, of bij twijfel, staan alle balken na elkaar in een partij', () => {
+  const zonder = { ...samenBlad(), systemen: undefined };
+  const oud = bouwPartituur([zonder]);
+  assert.equal(oud.partijen.length, 1);
+  assert.equal(oud.partijen[0].naam, '');
+  assert.equal(oud.partijen[0].maten.length, 8);
+  // Elke balk een eigen systeem, ongelijke systemen (3 en 2), of maar een klein deel van de balken samen.
+  for (const systemen of [[[0], [1], [2], [3], [4]], [[0, 1, 2], [3, 4]], [[0, 1], [2], [3], [4]]]) {
+    assert.deepEqual(bouwPartituur([{ ...samenBlad(), systemen }]), oud);
+  }
 });
