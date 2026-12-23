@@ -57,6 +57,7 @@ export function start(app) {
   ]);
   const maten = maakGroep('Maten', [
     ['Ctrl + C', 'Kopieer de gekozen maten.'],
+    ['Ctrl + X', 'Knip de gekozen maten.'],
     ['Ctrl + V', 'Plak de gekozen maten.'],
   ]);
   const lijst = document.createElement('ul');

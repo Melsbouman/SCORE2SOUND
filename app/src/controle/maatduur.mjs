@@ -1,4 +1,5 @@
 import { alsKwarten, maatLengte } from '../model/duur.mjs';
+import { vingerafdruk } from '../model/vingerafdruk.mjs';
 
 const getalTekst = (waarde) => String(waarde).replace('.', ',');
 
@@ -18,6 +19,8 @@ export function controleerMaatduur(partituur) {
       const verwacht = maatLengte(maat.maatsoort);
 
       if (lengte === verwacht || (maat.opmaat && lengte < verwacht)) continue;
+      // Goedgekeurd zoals hij is: geen melding meer, tot de maat weer verandert.
+      if (maat.goedgekeurd === vingerafdruk(maat)) continue;
 
       const isAfmaat = heeftOpmaat && index === maten.length - 1 && lengte < verwacht;
       const duurKwarten = alsKwarten(lengte);
