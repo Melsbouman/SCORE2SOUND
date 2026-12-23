@@ -1,6 +1,4 @@
 import { controleerMaatduur } from '/src/controle/maatduur.mjs';
-import { verwijderMetOrigineel } from '/src/project/originelen.mjs';
-import { originelen } from '../originelen.js';
 import { opslag } from '../projectopslag.js';
 import { startProjectGeheugen } from '../projectgeheugen.js';
 
@@ -289,7 +287,7 @@ export function start(app) {
       verwijderTimers.delete(project.id);
       verwijderBevestigingen.delete(project.id);
       try {
-        await verwijderMetOrigineel(opslag, originelen, project.id);
+        await opslag.verwijder(project.id);
         projecten = projecten.filter(item => item.id !== project.id);
         status = `Verwijderd: ${project.naam}`;
         if (app.stand.project?.id === project.id) app.zet({ project: null });

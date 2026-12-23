@@ -1,8 +1,4 @@
 import { zoekElement } from '/src/model/corrigeren.mjs';
-import { isBrowserHerkenning } from '/src/project/originelen.mjs';
-import { originelen, tekenOrigineelBlad } from '../originelen.js';
-
-const DICHT = 'score2sound-origineel-dicht';
 
 export function start(app) {
   const vlak = document.getElementById('origineel');
@@ -25,19 +21,11 @@ export function start(app) {
   let kleinerKnop;
   let groterKnop;
   let markering = null;
-  let dichtKnop;
-  let dicht = false;
-  try { dicht = localStorage.getItem(DICHT) === 'ja'; } catch {}
-  // Herkend in de browser: het bewaarde bestand en de al getekende bladen (bladnummer -> belofte van een adres).
-  let bestand = null;
-  let adressen = new Map();
-  let laadNummer = 0;
 
   vlak.addEventListener('keydown', (event) => {
     if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    event.stopPropagation();
     if (!bron) return;
     const volgendeIndex = paginaIndex + (event.key === 'ArrowRight' ? 1 : -1);
     if (volgendeIndex < 0 || volgendeIndex >= bron.bladen.length) return;
@@ -45,18 +33,6 @@ export function start(app) {
     paginaIndex = volgendeIndex;
     toonPagina();
   });
-
-  // Blijft het origineel meeschuiven, dan onder de werkbalk en niet erachter. De werkbalk komt pas na de start.
-  let lintWacht = null;
-  function volgLint() {
-    const lint = document.querySelector('.werkvlak > .lint');
-    if (lintWacht || !lint || typeof ResizeObserver !== 'function') return;
-    lintWacht = new ResizeObserver(() => {
-      const boven = getComputedStyle(lint).position === 'sticky' ? lint.offsetHeight : 0;
-      vlak.style.top = `${boven + 8}px`;
-    });
-    lintWacht.observe(lint);
-  }
 
   function verwijderMarkering() {
     markering?.remove();
@@ -69,7 +45,14 @@ export function start(app) {
     paginTekst.textContent = `Pagina ${nummer} van ${bron.bladen.length}`;
     papier.style.width = `${zoom}%`;
     afbeelding.setAttribute('alt', `Pagina ${nummer} van het origineel`);
-    zetAfbeelding(blad);
+    if (blad) {
+      afbeelding.setAttribute(
+        'src',
+        `/api/herken/${encodeURIComponent(bron.herkenning)}/blad/${blad.nummer}`,
+      );
+    } else {
+      afbeelding.removeAttribute('src');
+    }
     vorigeKnop.disabled = paginaIndex <= 0;
     volgendeKnop.disabled = paginaIndex >= bron.bladen.length - 1;
     kleinerKnop.disabled = zoom <= 100;
@@ -92,47 +75,6 @@ export function start(app) {
       });
       return knop;
     }));
-  }
-
-  function zetAfbeelding(blad) {
-    if (!blad || dicht) {
-      afbeelding.removeAttribute('src');
-      return;
-    }
-    if (!isBrowserHerkenning(bron.herkenning)) {
-      afbeelding.setAttribute('src', `/api/herken/${encodeURIComponent(bron.herkenning)}/blad/${blad.nummer}`);
-      return;
-    }
-    let adres = adressen.get(blad.nummer);
-    if (!adres) {
-      adres = tekenOrigineelBlad(bestand, blad).then((blob) => URL.createObjectURL(blob));
-      adressen.set(blad.nummer, adres);
-    }
-    const doel = afbeelding;
-    doel.dataset.blad = String(blad.nummer);
-    doel.removeAttribute('src');
-    adres.then((url) => {
-      if (doel === afbeelding && doel.dataset.blad === String(blad.nummer)) doel.setAttribute('src', url);
-    }, () => {
-      if (doel === afbeelding) doel.setAttribute('alt', 'Dit blad van het origineel kon niet getoond worden.');
-    });
-  }
-
-  function zetDicht() {
-    vlak.classList.toggle('origineel--dicht', dicht);
-    dichtKnop.textContent = dicht ? 'Origineel tonen' : 'Origineel verbergen';
-    dichtKnop.setAttribute('aria-expanded', String(!dicht));
-  }
-
-  // Alleen binnen het vak van het origineel schuiven; de pagina met de noten blijft staan.
-  function schuifNaar(element) {
-    const houder = papier.parentElement;
-    const kader = element.getBoundingClientRect();
-    const buiten = houder.getBoundingClientRect();
-    houder.scrollBy({
-      left: kader.left + kader.width / 2 - (buiten.left + buiten.width / 2),
-      top: kader.top + kader.height / 2 - (buiten.top + buiten.height / 2),
-    });
   }
 
   function maakVlak() {
@@ -187,16 +129,6 @@ export function start(app) {
     paginTekst = document.createElement('span');
     knoppen.append(vorigeKnop, volgendeKnop, kleinerKnop, groterKnop, paginTekst);
 
-    dichtKnop = document.createElement('button');
-    dichtKnop.type = 'button';
-    dichtKnop.className = 'knop origineel__wissel';
-    dichtKnop.addEventListener('click', () => {
-      dicht = !dicht;
-      try { localStorage.setItem(DICHT, dicht ? 'ja' : 'nee'); } catch {}
-      zetDicht();
-      toonPagina();
-    });
-
     paginaNummers = document.createElement('div');
     paginaNummers.style.display = 'flex';
     paginaNummers.style.gap = '4px';
@@ -209,11 +141,7 @@ export function start(app) {
     afbeelding = document.createElement('img');
     papier.append(afbeelding);
     bladVlak.append(papier);
-    const kopRij = document.createElement('div');
-    kopRij.className = 'origineel__kop';
-    kopRij.append(kop, dichtKnop);
-    vlak.replaceChildren(kopRij, knoppen, paginaNummers, bladVlak);
-    zetDicht();
+    vlak.replaceChildren(kop, knoppen, paginaNummers, bladVlak);
   }
 
   function gaNaarBlad(nummer, metMarkering = false, plek = null) {
@@ -228,7 +156,7 @@ export function start(app) {
 
     if (!metMarkering || !plek) {
       verwijderMarkering();
-      papier.parentElement.scrollTo({ top: 0, left: 0 });
+      papier.scrollIntoView({ block: 'center', inline: 'center' });
       return;
     }
 
@@ -241,37 +169,11 @@ export function start(app) {
     markering.style.width = `${Math.min(100, (plek.breedte / blad.breedte) * 100 + 2)}%`;
     markering.style.height = `${Math.min(100, (plek.hoogte / blad.hoogte) * 100 + 2)}%`;
     papier.append(markering);
-    // Het blad uit de browser kan nog onderweg zijn: dan schuiven zodra het er staat.
-    const doel = markering;
-    if (afbeelding.complete && afbeelding.naturalWidth > 0) schuifNaar(doel);
-    else afbeelding.addEventListener('load', () => { if (doel.isConnected) schuifNaar(doel); }, { once: true });
+    markering.scrollIntoView({ block: 'center', inline: 'center' });
   }
 
-  function vergeetBladen() {
-    for (const adres of adressen.values()) adres.then((url) => URL.revokeObjectURL(url), () => {});
-    adressen = new Map();
-    bestand = null;
-  }
-
-  // Herkend in de browser: eerst het bewaarde bestand ophalen. Is dat er niet (oudere projecten), dan tonen we niets.
   function toonPartituur(partituur) {
-    const herkenning = partituur?.bron?.herkenning;
-    const nummer = (laadNummer += 1);
-    if (!partituur?.bron?.bladen?.length || !isBrowserHerkenning(herkenning) || (bestand && bron?.herkenning === herkenning)) {
-      toonBron(partituur);
-      return;
-    }
-    toonBron(null);
-    originelen.haal(herkenning).then((gevonden) => {
-      if (nummer !== laadNummer || !gevonden) return;
-      bestand = gevonden;
-      toonBron(partituur);
-    }, () => {});
-  }
-
-  function toonBron(partituur) {
-    if (bron && bron.herkenning !== partituur?.bron?.herkenning) vergeetBladen();
-    if (!partituur?.bron?.bladen?.length) {
+    if (!partituur?.bron) {
       werkvlak.classList.remove('met-origineel');
       vlak.replaceChildren();
       bron = null;
@@ -286,7 +188,6 @@ export function start(app) {
       kleinerKnop = null;
       groterKnop = null;
       zoom = 100;
-      vlak.classList.remove('origineel--dicht');
       return;
     }
 
@@ -307,7 +208,6 @@ export function start(app) {
 
     werkvlak.classList.add('met-origineel');
     if (!papier) maakVlak();
-    volgLint();
     toonPagina();
   }
 
