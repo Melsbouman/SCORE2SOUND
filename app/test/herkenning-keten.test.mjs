@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { grijzeBladen, leesBladReeks, plaatsBeelden, verklein, isPdf, draai } from '../src/herkenning/bladen.mjs';
+import { verkleinMet } from '../src/herkenning/beeld.mjs';
 import { herkenPartituur, herkenPagina, DOEL_LIJNAFSTAND } from '../src/herkenning/keten.mjs';
 import { sjabloon } from '../src/herkenning/sjablonen.mjs';
 import { maakBlad } from './hulp/blad.mjs';
@@ -152,6 +153,19 @@ test('keten: een blad met een grote lijnafstand wordt eerst verkleind en geeft d
   assert.deepEqual(toon(maten[1]), ['B4:480', 'C5:480', 'D5:480', 'E5:480']);
   assert.equal(partituur.bron.bladen[0].breedte, pagina.breedte);
   assert.ok(maten[1].vak.rechts <= pagina.breedte, 'de plek van een maat geldt voor het verkleinde blad');
+});
+
+// Een scan op een lage resolutie (lijnafstand 9) wordt juist vergroot tot DOEL_LIJNAFSTAND, met de plekken op het vergrote blad.
+test('keten: een blad met een kleine lijnafstand wordt eerst vergroot en geeft dezelfde muziek', () => {
+  const klein = verkleinMet(muziekBlad(), 20 / 9);
+  const pagina = herkenPagina(klein);
+  assert.ok(Math.abs(pagina.schaal.lijnafstand - DOEL_LIJNAFSTAND) <= 0.5, `lijnafstand ${pagina.schaal.lijnafstand}`);
+  assert.ok(pagina.breedte > klein.breedte * 1.3, `breedte ${pagina.breedte}`);
+  const { partituur } = herkenPartituur([klein]);
+  const toon = (maat) => maat.elementen.filter((e) => e.soort === 'noot').map((e) => `${e.toonhoogte.stap}${e.toonhoogte.octaaf}:${e.duur}`);
+  assert.deepEqual(toon(partituur.partijen[0].maten[0]), ['E4:480', 'F4:480', 'G4:480', 'A4:480']);
+  assert.deepEqual(toon(partituur.partijen[0].maten[1]), ['B4:480', 'C5:480', 'D5:480', 'E5:480']);
+  assert.equal(partituur.bron.bladen[0].breedte, pagina.breedte);
 });
 
 // Heel dunne notenbalklijnen (1 pixel bij een lijnafstand van 40, zoals een scan van 600 dpi): niet zo ver verkleinen dat de

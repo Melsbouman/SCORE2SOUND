@@ -108,6 +108,7 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
     let aantal = 0;
     let dikte = 0;
     let breed = false;
+    let breedste = 0;
     let iets = false;
     // Een streep die aan het eind van het venster nog doorloopt, telt niet: dat is meestal de eigen kop.
     for (let n = 0; n < tot; n += 1) {
@@ -123,6 +124,7 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       // wit gaatje op een scan hem niet in tweeën.
       if (lang > ia * 0.5) {
         dikte += 1;
+        breedste = Math.max(breedste, lang);
         if (lang > ia) breed = true;
         continue;
       }
@@ -130,8 +132,12 @@ export function bepaalDuren(kaal, raster, schaal, koppenPerBalk) {
       if (breed) {
         iets = true;
         if (dikte >= ia * 0.2) aantal += 1;
+      } else if (aantal > 0 && breedste > ia * 0.65 && dikte >= ia * 0.3) {
+        // Een halve streep (de zestiende bij een gepuncteerde achtste) is korter dan een lijnafstand en telt alleen na een hele.
+        aantal += 1;
       }
       dikte = 0;
+      breedste = 0;
       breed = false;
     }
     return aantal || (iets ? 1 : 0);
