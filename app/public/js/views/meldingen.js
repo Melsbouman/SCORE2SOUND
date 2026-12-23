@@ -1,4 +1,5 @@
 import { voegMeermaatsrustIn } from '/src/model/maten-bewerken.mjs';
+import { meldingTekst } from '../meldingtekst.js';
 import { vernieuwMeldingen } from '/src/controle/meldingen.mjs';
 
 // Meldingen tonen: welke maat, wat er mis is, en naar die maat springen.
@@ -74,7 +75,7 @@ export function start(app) {
         const knop = document.createElement('button');
         knop.type = 'button';
         knop.className = `knop melding--${melding.ernst} melding--soort-${melding.soort}`;
-        knop.append(document.createTextNode(melding.tekst));
+        knop.append(document.createTextNode(meldingTekst(melding.tekst)));
 
         if (melding.partij !== null) {
           const partij = partituur.partijen.find(item => item.id === melding.partij);

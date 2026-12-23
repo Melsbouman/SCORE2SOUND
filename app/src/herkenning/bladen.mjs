@@ -108,6 +108,22 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
     const masker = beeld.masker?.pixels ? beeld.masker : null;
     const fijnste = Math.max(beeld.breedte, masker?.breedte ?? 0);
     const stappen = Math.min(4, Math.max(1, Math.ceil(fijnste / (Math.hypot(a, b) * schaal) - 1e-6)));
+    // Terug van de bladzijde naar het eenheidsvierkant van het beeld (u naar rechts, v naar boven): de kolom en de rij
+    // daar, in het beeld en in het masker; -1 is ernaast. Bij een recht geplaatst beeld hangt de kolom alleen van x af
+    // en de rij alleen van y: dan rekenen we ze vooraf uit (scheelt veel bij grote scans in lagen).
+    const mb = masker?.breedte ?? 0;
+    const mh = masker?.hoogte ?? 0;
+    const puntX = (x, sx) => x0 + (x + (sx + 0.5) / stappen) / schaal - e;
+    const puntY = (y, sy) => y1 - (y + (sy + 0.5) / stappen) / schaal - f;
+    const kolomBij = (u, n) => (u < 0 || u >= 1 ? -1 : Math.min(n - 1, Math.floor(u * n)));
+    const rijBij = (v, n) => (v < 0 || v >= 1 ? -1 : Math.min(n - 1, Math.floor((1 - v) * n)));
+    const vooraf = (van, tot, waarde) => Int32Array.from({ length: Math.max(0, tot - van + 1) * stappen },
+      (_, i) => waarde(van + Math.floor(i / stappen), i % stappen));
+    const recht = !b && !c;
+    const kolommen = recht && vooraf(links, rechts, (x, sx) => kolomBij((d * puntX(x, sx)) / det, beeld.breedte));
+    const rijen = recht && vooraf(boven, onder, (y, sy) => rijBij((a * puntY(y, sy)) / det, beeld.hoogte));
+    const maskerKolommen = recht && masker && vooraf(links, rechts, (x, sx) => kolomBij((d * puntX(x, sx)) / det, mb));
+    const maskerRijen = recht && masker && vooraf(boven, onder, (y, sy) => rijBij((a * puntY(y, sy)) / det, mh));
     for (let y = boven; y <= onder; y += 1) {
       for (let x = links; x <= rechts; x += 1) {
         let som = 0;
@@ -115,18 +131,29 @@ export function plaatsBeelden(maat, beelden, maxBreedte = MAX_BREEDTE) {
         let dekking = 0;
         for (let sy = 0; sy < stappen; sy += 1) {
           for (let sx = 0; sx < stappen; sx += 1) {
-            // Terug van de bladzijde naar het eenheidsvierkant van het beeld (u naar rechts, v naar boven).
-            const px = x0 + (x + (sx + 0.5) / stappen) / schaal - e;
-            const py = y1 - (y + (sy + 0.5) / stappen) / schaal - f;
-            const u = (d * px - c * py) / det;
-            const v = (a * py - b * px) / det;
-            if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
-            const rij = Math.min(beeld.hoogte - 1, Math.floor((1 - v) * beeld.hoogte));
-            const kolom = Math.min(beeld.breedte - 1, Math.floor(u * beeld.breedte));
+            let kolom;
+            let rij;
+            let maskerKolom = 0;
+            let maskerRij = 0;
+            if (recht) {
+              const tx = (x - links) * stappen + sx;
+              const ty = (y - boven) * stappen + sy;
+              kolom = kolommen[tx];
+              rij = rijen[ty];
+              if (masker) { maskerKolom = maskerKolommen[tx]; maskerRij = maskerRijen[ty]; }
+            } else {
+              const px = puntX(x, sx);
+              const py = puntY(y, sy);
+              const u = (d * px - c * py) / det;
+              const v = (a * py - b * px) / det;
+              kolom = kolomBij(u, beeld.breedte);
+              rij = rijBij(v, beeld.hoogte);
+              if (masker) { maskerKolom = kolomBij(u, mb); maskerRij = rijBij(v, mh); }
+            }
+            if (kolom < 0 || rij < 0) continue;
             let alfa = 1;
             if (masker) {
-              const m = masker.pixels[Math.min(masker.hoogte - 1, Math.floor((1 - v) * masker.hoogte)) * masker.breedte
-                + Math.min(masker.breedte - 1, Math.floor(u * masker.breedte))];
+              const m = masker.pixels[maskerRij * mb + maskerKolom];
               alfa = (masker.sjabloon ? 255 - m : m) / 255;
             }
             som += alfa * beeld.pixels[rij * beeld.breedte + kolom];
@@ -247,7 +274,7 @@ export async function* bladenStroom(bytes, { bladen = '', ontcijfer, voortgang =
     yield { blad: nummer, ...draai(plaatsBeelden(pagina.maat, grijs), draaiing) };
   }
   if (!gegeven && ongelezen.has('JPXDecode')) {
-    throw fout('De scans in deze pdf zijn opgeslagen als JPEG 2000 (JPX). Dat kan de herkenning in de browser nog niet lezen.', 'jpx');
+    throw fout('De scans in deze pdf zijn opgeslagen als een bijzondere soort JPEG 2000 (JPX). Die kan de herkenning in de browser nog niet lezen.', 'jpx');
   }
   if (!gegeven && ongelezen.size) {
     throw fout('De scans in deze pdf zijn op een manier opgeslagen die de herkenning in de browser nog niet kan lezen.', 'onleesbaar');

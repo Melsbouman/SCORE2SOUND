@@ -6,6 +6,7 @@ import { filtersVan, getallenReeks, woordenboekBij } from './lezer.mjs';
 import { tokens } from './tekens.mjs';
 import { decodeerG4 } from './ccitt.mjs';
 import { decodeerJbig2 } from './jbig2.mjs';
+import { decodeerJpx } from './jpx.mjs';
 import { grijsVanCmyk, grijsVanRgb, kleurruimte } from './kleuren.mjs';
 
 const vermenigvuldig = (a, b) => [
@@ -104,10 +105,10 @@ async function leesLosBeeld(pdf, nummer, naam, matrix, vulkleur) {
       return { ...uit, soort: 'jpeg', bytes: data };
     }
     if (rest.length === 1 && rest[0] === 'CCITTFaxDecode') {
-      if (getalIn(parms, 'K', 0) >= 0) return uit;
       const kolommen = getalIn(parms, 'Columns', breedte) || breedte;
       const rijen = getalIn(parms, 'Rows', hoogte) || hoogte;
-      const bron = decodeerG4(data, kolommen, rijen);
+      const bron = decodeerG4(data, kolommen, rijen,
+        { k: getalIn(parms, 'K', 0), uitgelijnd: /\/EncodedByteAlign\s+true/.test(parms) });
       const zwartIs1 = /\/BlackIs1\s+true/.test(parms);
       const pixels = new Uint8Array(breedte * hoogte);
       for (let y = 0; y < hoogte && y < rijen; y += 1) {
@@ -121,6 +122,11 @@ async function leesLosBeeld(pdf, nummer, naam, matrix, vulkleur) {
     if (rest.length === 1 && rest[0] === 'JBIG2Decode') {
       const pixels = await leesJbig2(pdf, woordenboek, parms, data, breedte, hoogte);
       return { ...uit, soort: 'grijs', pixels: afwerken(woordenboek, pixels, vulkleur) };
+    }
+    if (rest.length === 1 && rest[0] === 'JPXDecode') {
+      // Afmetingen en kleuren staan in de codestream zelf; /ColorSpace mag bij dit filter ontbreken.
+      const beeld = decodeerJpx(data);
+      return { ...uit, breedte: beeld.breedte, hoogte: beeld.hoogte, soort: 'grijs', pixels: afwerken(woordenboek, beeld.grijs, vulkleur) };
     }
     if (rest.length > 0) return uit;
 

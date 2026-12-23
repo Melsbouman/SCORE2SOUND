@@ -1,5 +1,6 @@
 import { controleerMaatduur } from '/src/controle/maatduur.mjs';
 import { opslag } from '../projectopslag.js';
+import { startProjectGeheugen } from '../projectgeheugen.js';
 
 const nietBereikbaar = 'De server is niet bereikbaar. Probeer het opnieuw.';
 const sorteringSleutel = 'score2sound-projecten-sortering';
@@ -423,7 +424,6 @@ export function start(app) {
       naamveld.id = naamId;
       naamveld.name = 'naam';
       naamveld.type = 'text';
-      naamveld.required = true;
       naamveld.value = app.stand.project?.naam || app.stand.partituur.titel || '';
       knop.type = 'submit';
       knop.className = 'knop knop--hoofd';
@@ -433,7 +433,12 @@ export function start(app) {
       formulier.addEventListener('submit', async gebeurtenis => {
         gebeurtenis.preventDefault();
         const naam = naamveld.value.trim();
-        if (!naam) return;
+        if (!naam) {
+          status = 'Vul eerst een naam voor het project in.';
+          statusRegel.textContent = status;
+          naamveld.focus();
+          return;
+        }
 
         try {
           const project = await bewaar(naam);
@@ -595,6 +600,7 @@ export function start(app) {
   }
 
   teken();
+  startProjectGeheugen(app, { opslag, kast: window.localStorage, adres: window.location });
   setInterval(async () => {
     if (!app.stand.project || !app.stand.partituur) return;
     if (JSON.stringify(app.stand.partituur) === laatstBewaardePartituur) return;

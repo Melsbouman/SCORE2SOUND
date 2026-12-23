@@ -1,4 +1,4 @@
-// Een eigen decoder voor CCITT Group 4 (ITU-T T.6, tweedimensionale faxcodering), zonder bibliotheken: draait in de browser en in Node.
+// Een eigen decoder voor CCITT Group 4 (ITU-T T.6, tweedimensionale faxcodering) en Group 3 (T.4), zonder bibliotheken: draait in de browser en in Node.
 // Elke regel wordt gecodeerd ten opzichte van de regel erboven (pass-, horizontal- en vertical-codes); de eerste referentieregel is wit.
 // De uitkomst is een Uint8Array van breedte * hoogte met 1 voor een pixel uit een zwarte run en 0 voor wit.
 
@@ -63,7 +63,9 @@ const MODES = new Map([
   [sleutel('0000011'), 3], [sleutel('010'), -1], [sleutel('000010'), -2], [sleutel('0000010'), -3],
 ]);
 
-export function decodeerG4(bytes, breedte, hoogte) {
+// k zoals in de pdf: kleiner dan 0 is Group 4; 0 is Group 3 met elke regel los (1D); groter is Group 3 waarbij een bit
+// voor elke regel zegt of hij los (1) of ten opzichte van de vorige (0) is gecodeerd.
+export function decodeerG4(bytes, breedte, hoogte, { k = -1, uitgelijnd = false } = {}) {
   // Zoals de norm (T.6): 1 voor een pixel uit een zwarte run, 0 voor wit. Bij een gewone scan is de inkt zwart gecodeerd.
   const uit = new Uint8Array(breedte * hoogte);
   const totaalBits = bytes.length * 8;
@@ -90,6 +92,15 @@ export function decodeerG4(bytes, breedte, hoogte) {
     }
   };
 
+  const bit = (i) => (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+  // Group 3: voor een regel mag een EOL staan (minstens elf nullen en een 1); anders begint hij soms op een hele byte.
+  const slaEolOver = () => {
+    let i = plek;
+    while (i < totaalBits && !bit(i)) i += 1;
+    if (i - plek >= 11) plek = i + 1;
+    else if (uitgelijnd) plek = Math.ceil(plek / 8) * 8;
+  };
+
   let referentie = [breedte, breedte, breedte, breedte];
   for (let y = 0; y < hoogte; y += 1) {
     const wijzigingen = [];
@@ -97,7 +108,20 @@ export function decodeerG4(bytes, breedte, hoogte) {
     let kleur = 0;
     let bi = 0;
     let fout = false;
-    while (a0 < breedte) {
+    let los = false;
+    if (k >= 0) {
+      slaEolOver();
+      los = k === 0 || bit(plek++) === 1;
+    }
+    // Een losse regel: om en om een witte en een zwarte run, te beginnen met wit.
+    while (los && a0 < breedte) {
+      const run = leesRun(kleur === 1);
+      if (run < 0) { fout = true; break; }
+      a0 = Math.min(breedte, Math.max(a0, 0) + run);
+      wijzigingen.push(a0);
+      kleur = 1 - kleur;
+    }
+    while (!los && a0 < breedte) {
       while (bi > 0 && referentie[bi - 1] > a0) bi -= 1;
       while (bi < referentie.length && referentie[bi] <= a0 && referentie[bi] < breedte) bi += 1;
       if ((bi & 1) !== kleur) bi += 1;
