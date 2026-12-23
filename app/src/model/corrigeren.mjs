@@ -428,12 +428,13 @@ export function voegHaakToe(partituur, partijId, vanMaat, vanStart, totMaat, tot
   return voegAanwijzingToe(metBegin, partijId, totMaat, totStart, soort, 'eind');
 }
 
-export function leegMaten(partituur, van, tot) {
+export function leegMaten(partituur, van, tot, partijId = null) {
   const aantalMaten = Math.max(0, ...partituur.partijen.map((partij) => partij.maten.length));
   if (van < 0 || van > tot || tot >= aantalMaten) return partituur;
 
   const nieuw = structuredClone(partituur);
   for (const partij of nieuw.partijen) {
+    if (partijId !== null && partij.id !== partijId) continue;
     const paren = bindingen(partij, van, tot);
     for (let index = van; index <= tot; index += 1) {
       const maat = partij.maten[index];
