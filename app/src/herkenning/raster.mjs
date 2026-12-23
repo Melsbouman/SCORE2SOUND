@@ -55,7 +55,7 @@ function pieken(projectie, drempel) {
 // die het best op een lijnafstand ligt. Overlappende groepen (een hulplijn of tekstregel boven de balk geeft een groep die
 // één lijn verschoven is) beslissen we op sterkte: notenbalklijnen lopen door de hele strook, een hulplijn maar een stukje.
 function vijftallen(lijst, lijnafstand) {
-  const marge = Math.max(1.5, lijnafstand * 0.2);
+  const marge = Math.max(1.5, lijnafstand * 0.25);
   const kandidaten = [];
   for (let i = 0; i + 4 < lijst.length; i += 1) {
     const groep = [lijst[i]];

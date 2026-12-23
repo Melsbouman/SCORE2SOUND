@@ -48,3 +48,14 @@ test('app.zet legt een partituur vast; app.ongedaan en app.opnieuw zetten hem te
   app.ongedaan();
   assert.equal(app.stand.partituur, 'a');
 });
+
+test('na het openen van een ander stuk haalt ongedaan het vorige stuk niet terug', () => {
+  const app = maakApp();
+  app.zet({ partituur: { n: 1 }, project: { id: 'a', naam: 'A' } });
+  app.zet({ partituur: { n: 2 } });
+  app.zet({ partituur: { n: 9 }, project: null });
+  assert.equal(app.kanOngedaan(), false);
+  app.zet({ partituur: { n: 10 } });
+  app.ongedaan();
+  assert.equal(app.stand.partituur.n, 9);
+});

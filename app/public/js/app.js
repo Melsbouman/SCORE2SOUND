@@ -4,7 +4,7 @@
 import { maakGeschiedenis } from '../../src/model/geschiedenis.mjs';
 
 export function maakApp() {
-  const geschiedenis = maakGeschiedenis(50);
+  let geschiedenis = maakGeschiedenis(50);
   const luisteraars = new Map();
   const app = {
     stand: {
@@ -44,7 +44,9 @@ export function maakApp() {
         }
       }
     },
-    zet(wijziging) {
+    zet(wijziging, { houdGeschiedenis = false } = {}) {
+      // Een ander stuk begint met een lege geschiedenis: ongedaan maken haalt nooit het vorige stuk terug.
+      if (!houdGeschiedenis && wijziging.partituur != null && Object.hasOwn(wijziging, 'project')) geschiedenis = maakGeschiedenis(50);
       if (Object.hasOwn(wijziging, 'partituur') && wijziging.partituur != null) geschiedenis.zet(wijziging.partituur);
       Object.assign(app.stand, wijziging);
       for (const sleutel of Object.keys(wijziging)) app.meld(sleutel, app.stand[sleutel]);
