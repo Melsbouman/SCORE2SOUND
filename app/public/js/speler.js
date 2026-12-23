@@ -502,7 +502,7 @@ let doelVanaf = 0; // seconden na het begin van doelMaat (de gekozen noot)
       console.error(fout);
       geluid = fout.soort === 'klankbank' ? null : geluid;
       status.textContent = fout.soort === 'klankbank'
-        ? 'Er is nog geen klankbank. Zet een General MIDI-klankbank in app/public/klankbank/standaard.sf3.'
+        ? 'Het geluid van de instrumenten ontbreekt, dus afspelen kan nu niet.'
         : 'Afspelen lukte niet. Probeer het opnieuw.';
     }
   }

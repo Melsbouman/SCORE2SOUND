@@ -188,6 +188,8 @@ export function start(app) {
     bevestigKlaar = false;
     teken();
   });
+  // Na heropenen komen de scanmeldingen pas na de partituur terug.
+  app.op('meldingen', () => teken());
   app.op('kies-noot', ({ id }) => {
     gekozen = id;
     teken();

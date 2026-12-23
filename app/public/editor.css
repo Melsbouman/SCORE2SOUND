@@ -341,7 +341,7 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
 .kop h1 .logo__2 { color: var(--kleur-zijbalk); }
 
 @media (min-width: 900px) {
-  #speler { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr); align-items: center; gap: 24px; overflow: visible; padding-top: 12px; padding-bottom: 12px; font-size: 0.9rem; }
+  #speler { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1.6fr) auto; align-items: center; gap: 24px; overflow: visible; padding-top: 12px; padding-bottom: 12px; font-size: 0.9rem; }
   #speler .speler__links { display: grid; min-width: 0; }
   #speler .speler__titel { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #speler .speler__partij { opacity: 0.75; font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -355,7 +355,7 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
   #speler .speler__spelen svg { width: 22px; height: 22px; }
   #speler .speler__voortgang { position: relative; width: 100%; max-width: 560px; height: 4px; background: #ffffff40; border-radius: 2px; }
   #speler .speler__voortgang > span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--kleur-wit); border-radius: 2px; }
-  #speler .speler__rechts { display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 16px; white-space: nowrap; }
+  #speler .speler__rechts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 16px; white-space: nowrap; }
   #speler .speler__rechts .speler__veld { flex-wrap: nowrap; margin: 0; gap: 6px; }
   #speler .speler__rechts input[type="range"] { flex: 0 0 90px; width: 90px; }
   #speler .speler__rechts > span { display: none; }
@@ -547,3 +547,11 @@ body[data-scherm='bibliotheek'] .werkvlak { grid-template-areas: "projecten"; }
   #paletten > #aanduidingen { max-height: 30vh; overflow-y: auto; }
   .werkvlak > .lint .onzeker__concept { max-width: 100%; }
 }
+
+/* Tabblad Bestand: de knoppen van een groep staan onder elkaar met lucht ertussen. */
+.lint__groep, .lint__groep > form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.lint__groep .knop { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
+
+/* Melding van knippen en plakken: los boven de speler. */
+.nootklembord__fout { position: fixed; z-index: 20; left: 50%; bottom: 130px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100vw - 2rem); margin: 0; padding: 8px 14px; color: var(--kleur-fout); background: var(--kleur-vlak); border: 1px solid var(--kleur-fout); border-radius: var(--hoek); box-shadow: 0 4px 14px #0003; }
+.nootklembord__fout:empty { display: none; }
